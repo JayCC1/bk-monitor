@@ -33,7 +33,7 @@ import CellIcon from '../cell-icon/cell-icon';
 import type { ValueContext } from '../../../../typings';
 import type { TippyContent } from 'vue-tippy';
 
-import './detail-value.scss';
+import './span-detail.scss';
 
 /**
  * @description 检查当前行能否打开 Span 详情，会话类型还需提供会话 ID。
@@ -51,17 +51,16 @@ export function canOpenSpanDetail({ row, rowId }: ValueContext) {
  * @description 组装同时展示完整名称和 Span ID 的悬浮提示。
  * @param context 包含字段别名和 Span 记录的上下文
  * @param text 格式化后的完整 Span 名称
- * @param t 用于生成默认字段标题的国际化函数
  * @returns 悬浮层所需的提示内容与配置
  */
-export function getSpanNameTooltip({ field, row }: ValueContext, text: string, t: (key: string) => string) {
+export function getSpanNameTooltip({ field, row }: ValueContext, text: string) {
   const spanId = row.span_id || '';
 
   return {
     content: (
       <div class='span-name-popover-container'>
         <div class='span-name-popover-item'>
-          <span class='span-name-popover-item-label'>{field?.alias ?? t('Span 名称')}:</span>
+          <span class='span-name-popover-item-label'>{field?.alias ?? window.i18n.t('Span 名称')}:</span>
           <span class='span-name-popover-item-value'>{text}</span>
         </div>
         <div class='span-name-popover-item'>
@@ -70,15 +69,15 @@ export function getSpanNameTooltip({ field, row }: ValueContext, text: string, t
           {spanId && (
             <button
               class='span-name-popover-copy'
-              aria-label={t('复制')}
-              title={t('复制')}
+              aria-label={window.i18n.t('复制')}
+              title={window.i18n.t('复制')}
               type='button'
               onClick={(event: MouseEvent) => {
                 event.stopPropagation();
                 const copied = copyText(spanId, undefined);
                 Message({
                   theme: copied ? 'success' : 'error',
-                  message: t(copied ? '复制成功' : '复制失败，请手动复制'),
+                  message: window.i18n.t(copied ? '复制成功' : '复制失败，请手动复制'),
                 });
               }}
             >

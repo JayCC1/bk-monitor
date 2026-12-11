@@ -33,7 +33,7 @@ import {
   SPAN_TYPE_META,
 } from '../../constants';
 
-import type { FieldAppearance, IRumField, SpanKindPrefixIcon } from '../../typings';
+import type { FieldContent, IRumField, SpanKindPrefixIcon } from '../../typings';
 import type { CellIconConfig } from './components/cell-icon/cell-icon';
 
 /**
@@ -76,19 +76,26 @@ const isContextFreeKindIcon = (
 ): icon is () => ReturnType<Exclude<SpanKindPrefixIcon, string>> => typeof icon === 'function' && icon.length === 0;
 
 /**
- * @description 按 HTTP 状态码百位分组生成颜色样式。
+ * @description 按 HTTP 状态码分组选取复合标签底色。
  * @param value 原始 HTTP 状态码
- * @param badge 是否用作复合列标签，决定使用标签色变量还是前景与背景色
- * @returns 对应分组的展示样式，未配置的分组返回空对象
+ * @returns 标签色变量，未知分组返回 undefined
  */
-export function httpStatusAppearance(value: unknown, badge: boolean): FieldAppearance {
+export function httpStatusBadge(value: unknown) {
   const group = Math.floor(Number(value) / 100);
   const config = RUM_HTTP_STATUS_CODE_MAP[group];
-  if (!config) return {};
+  if (!config) return;
   const tint = group === RumHttpStatusCodeGroupEnum.SUCCESS ? '#23ad89' : config.tagBgColor;
-  return {
-    style: badge ? { '--rum-badge-tint': tint } : { color: config.tagColor, backgroundColor: config.tagBgColor },
-  };
+  return { style: { '--rum-badge-tint': tint } };
+}
+
+/**
+ * @description 为独立列标签提供 HTTP 状态码前景与背景色。
+ * @param value 原始 HTTP 状态码
+ * @returns 分组配色，未知分组沿用默认样式
+ */
+export function httpStatusColumnStyle(value: unknown) {
+  const config = RUM_HTTP_STATUS_CODE_MAP[Math.floor(Number(value) / 100)];
+  if (config) return { color: config.tagColor, backgroundColor: config.tagBgColor };
 }
 
 /**
@@ -96,7 +103,7 @@ export function httpStatusAppearance(value: unknown, badge: boolean): FieldAppea
  * @param value 原始 kind 值
  * @returns 适配 CellIcon 的图标和备用文案
  */
-export function kindAppearance(value: unknown): FieldAppearance {
+export function kindContent(value: unknown): FieldContent {
   const meta = SPAN_KIND_MAPS[Number(value)];
   const icon = meta?.prefixIcon;
   if (typeof icon === 'string') return { text: meta.alias, icon: toFontIconConfig(icon, 'prefix-icon') };
@@ -108,7 +115,7 @@ export function kindAppearance(value: unknown): FieldAppearance {
  * @param value 原始 Span 类型
  * @returns 类型对应的图标和备用文案
  */
-export function spanTypeAppearance(value: unknown): FieldAppearance {
+export function spanTypeContent(value: unknown): FieldContent {
   const { icon: source, fontIcon, label } = SPAN_TYPE_META[String(value)] ?? {};
   if (source) return { text: label, icon: { icon: () => h('img', { class: 'span-type-icon', alt: '', src: source }) } };
   return {
@@ -117,19 +124,19 @@ export function spanTypeAppearance(value: unknown): FieldAppearance {
   };
 }
 
-/**
- * @description 将 Span 状态码映射到备用文案和标签配色。
- * @param value 原始 Span 状态码
- * @param badge 是否用作复合列标签，决定使用标签色变量还是前景与背景色
- * @returns 状态码展示配置，未知状态码返回空对象
- */
-export function statusAppearance(value: unknown, badge: boolean): FieldAppearance {
+/** 复合标签逐值解析 Span 状态文案和标签色变量。 */
+export function statusBadge(value: unknown) {
   const config = RUM_STATUS_CODE_MAP[Number(value)];
-  if (!config) return {};
-  return {
-    text: config.alias,
-    style: badge
-      ? { '--rum-badge-tint': config.tagColor }
-      : { color: config.tagColor, backgroundColor: config.tagBgColor },
-  };
+  if (config) return { text: config.alias, style: { '--rum-badge-tint': config.tagColor } };
+}
+
+/** 独立列标签使用状态映射中的前景色和背景色。 */
+export function statusColumnStyle(value: unknown) {
+  const config = RUM_STATUS_CODE_MAP[Number(value)];
+  if (config) return { color: config.tagColor, backgroundColor: config.tagBgColor };
+}
+
+/** 按 Span 状态码提供备用文案，接口枚举别名仍优先展示。 */
+export function statusContent(value: unknown): FieldContent {
+  return { text: RUM_STATUS_CODE_MAP[Number(value)]?.alias };
 }

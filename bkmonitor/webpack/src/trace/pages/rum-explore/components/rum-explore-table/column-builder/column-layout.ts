@@ -23,7 +23,17 @@
  * CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
  * IN THE SOFTWARE.
  */
-import type { CompositeMember, CompositeRow, CompositeSection, IRumCompositeItem, IRumField } from '../../../typings';
+import type {
+  CompositeEntryContext,
+  CompositeMember,
+  CompositeRow,
+  CompositeSection,
+  FieldRule,
+  IRumCompositeItem,
+  IRumField,
+  IRumSpanRecord,
+  RumRenderContext,
+} from '../../../typings';
 
 /** 判断字段能否展示，保留布尔 false 和数值 0。 */
 export const hasFieldValue = (value: unknown): boolean => {
@@ -109,15 +119,11 @@ export const resolveColumnLayout = (field: IRumField | undefined, fields: Readon
 };
 
 /**
- * 按当前记录求值并过滤不可见成员，保留有内容的复合行。
+ * 根据当前记录生成可见复合行。
  * @param sections 已解析的行布局
  * @param row 列表接口返回的扁平记录
- * @returns 可以交给复合单元格展示的行
  */
-export const resolveCompositeRows = (
-  sections: CompositeSection[],
-  row: Readonly<Record<string, unknown>>
-): CompositeRow[] => {
+const resolveCellRows = (sections: CompositeSection[], row: Readonly<Record<string, unknown>>): CompositeRow[] => {
   /** 在原始行上取值并检查成员的 show_if 条件。 */
   const resolveValues = (members: CompositeMember[]) => {
     return members.flatMap(({ field, isPrimary, key, showIf, type }) => {
@@ -141,3 +147,34 @@ export const resolveCompositeRows = (
       : [];
   });
 };
+
+/** 单元格布局解析的输入，业务能力和特殊入口由字段规则提供。 */
+interface FieldCellOptions {
+  ctx: RumRenderContext;
+  field?: IRumField;
+  fieldName: string;
+  row: IRumSpanRecord;
+  rowId: string;
+  rule: FieldRule;
+  sections: CompositeSection[];
+}
+
+/**
+ * @description 根据可见复合行准备根节点属性，并将规则回调适配成单元格插槽。
+ * @param options 当前记录、字段规则和表格能力
+ * @returns 可见行、根节点属性和插槽
+ */
+export function resolveFieldCell(options: FieldCellOptions) {
+  const { ctx, field, fieldName, row, rowId, rule, sections } = options;
+  const rows = resolveCellRows(sections, row);
+  const context = { ctx, field, fieldName, row, rowId, rows };
+  const prepared = rule.composite?.prepare?.(context);
+  return {
+    attributes: prepared?.attributes ?? {},
+    rows,
+    slots: {
+      prefix: (section: CompositeEntryContext['section']) => rule.composite?.renderPrefix?.({ ...context, section }),
+      suffix: (section: CompositeEntryContext['section']) => rule.composite?.renderSuffix?.({ ...context, section }),
+    },
+  };
+}

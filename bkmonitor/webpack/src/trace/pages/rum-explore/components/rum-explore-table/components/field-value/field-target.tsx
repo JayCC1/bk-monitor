@@ -23,58 +23,31 @@
  * CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
  * IN THE SOFTWARE.
  */
-import { type PropType, computed, defineComponent } from 'vue';
-
-import { ENABLED_TABLE_CONDITION_MENU_CLASS_NAME } from '../../../../../trace-explore/components/trace-explore-table/constants';
+import { defineComponent } from 'vue';
 
 import './field-target.scss';
 
-/** 条件菜单定位字段值所需的行和字段信息。 */
-export interface FieldTargetInfo {
-  /** 值实际所属的字段名。 */
-  fieldName: string;
-  /** 数组标签在原始数组中的下标。 */
-  index?: number;
-  /** 当前记录的表格行标识。 */
-  rowId: string;
-  /** 是否允许对该字段打开检索条件菜单。 */
-  searchable: boolean;
-}
-
+/** 为字段正文和徽标提供条件菜单的定位节点，样式类与鼠标事件由调用方传入。 */
 export default defineComponent({
   name: 'RumFieldTarget',
   props: {
-    /** 条件菜单从原始行取值的定位信息。 */
-    target: { type: Object as PropType<FieldTargetInfo>, required: true },
-    /** 左键已有详情或下钻动作时，条件菜单委托改用右键。 */
-    action: { type: Function as PropType<(event: MouseEvent) => void>, default: undefined },
-  },
-  setup(props) {
-    const actionable = computed(() => !!props.action || props.target.searchable);
-    const targetAttrs = computed(() => ({
-      class: [
-        'rum-field-target',
-        props.target.searchable && (props.action ? 'explore-click-text' : ENABLED_TABLE_CONDITION_MENU_CLASS_NAME),
-      ],
-      'data-col-id': props.target.fieldName,
-      'data-row-id': props.target.rowId,
-      'data-index': props.target.index,
-    }));
-
-    return { actionable, targetAttrs };
+    /** 字段值在原始记录中的字段名，条件菜单用它读取原值。 */
+    fieldName: { type: String, required: true },
+    /** 徽标在原始数组中的下标，省略时按字段整体取值。 */
+    index: Number,
+    /** 当前记录的表格行标识，条件菜单用它定位原始记录。 */
+    rowId: { type: String, required: true },
   },
   render() {
-    const content = this.$slots.default?.();
-    return this.actionable ? (
-      <button
-        {...this.targetAttrs}
-        type='button'
-        onClick={this.action}
+    return (
+      <span
+        class='rum-field-target'
+        data-col-id={this.fieldName}
+        data-index={this.index}
+        data-row-id={this.rowId}
       >
-        {content}
-      </button>
-    ) : (
-      <span {...this.targetAttrs}>{content}</span>
+        {this.$slots.default?.()}
+      </span>
     );
   },
 });

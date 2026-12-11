@@ -1,3 +1,5 @@
+import type { VNodeChild } from 'vue';
+
 /*
  * Tencent is pleased to support the open source community by making
  * 蓝鲸智云PaaS平台 (BlueKing PaaS) available.
@@ -24,18 +26,17 @@
  * IN THE SOFTWARE.
  */
 import { isEllipsisActiveSingleLine } from '../../../../../../utils/dom-helper';
+import { ENABLED_TABLE_CONDITION_MENU_CLASS_NAME } from '../../../../../trace-explore/components/trace-explore-table/constants';
 import { formatFieldValue } from '../../../../utils/array-field-formatter';
 import RumEllipsisText from '../../../ellipsis-text';
 import { hasFieldValue } from '../../column-builder/column-layout';
+import { getRatingClass } from '../../field-presentation';
 import CellIcon from '../cell-icon/cell-icon';
 import FieldTarget from './field-target';
 
 import type { RumEllipsisModeType } from '../../../../constants';
-import type { BadgePresentation, FieldActions, FieldPlacement, IRumField, ValueContext } from '../../../../typings';
+import type { BadgeRule, FieldHoverTools, FieldPlacement, FieldTargetInfo, ValueContext } from '../../../../typings';
 import type { CellIconConfig } from '../cell-icon/cell-icon';
-import type { FieldTargetInfo } from './field-target';
-
-type HoverTools = FieldActions['hoverPopoverTools'];
 
 /**
  * @description 按接口字段元数据格式化展示文本，复合正文中的数组逐项格式化后拼接。
@@ -54,42 +55,14 @@ export function formatCellText({ field, placement, row, value }: ValueContext, f
   return formatFieldValue(value, field, vitalMetric, fallbackText);
 }
 
-/**
- * @description 逐项渲染数组标签，跳过空项并保留条件菜单回溯原值所需的下标。
- * @param values 字段的原始数组
- * @param field 用于文本格式化的字段元信息
- * @param target 条件菜单定位字段及行所需的信息
- * @param badge 标签专用的样式和选图规则
- * @param tools 表格共用的悬浮层控制器
- * @returns 与原始数组下标对应的标签节点，空项保留为 null
- */
-export function renderBadgeList(
-  values: unknown[],
-  field: IRumField | undefined,
-  target: FieldTargetInfo,
-  badge: BadgePresentation | undefined,
-  tools: HoverTools
-) {
-  return values.map((value, index) =>
-    hasFieldValue(value) ? (
-      <span
-        key={index}
-        class='rum-field-badge-item'
-      >
-        <FieldTarget
-          class={['rum-field-badge', badge?.className]}
-          target={{ ...target, index }}
-        >
-          {renderFieldIcon(badge?.resolveIcon?.(value), 'rum-field-badge-icon')}
-          {renderBadgeText(formatFieldValue(value, field), tools)}
-        </FieldTarget>
-      </span>
-    ) : null
-  );
+/** 按调用方指定的手势挂上表格条件菜单的委托标记。 */
+export function getConditionMenuClass(searchable: boolean, trigger: 'click' | 'contextmenu' = 'click') {
+  if (!searchable) return;
+  return trigger === 'contextmenu' ? 'explore-click-text' : ENABLED_TABLE_CONDITION_MENU_CLASS_NAME;
 }
 
 /**
- * @description 根据字段的展示位置选择标签文本或可省略的文本。
+ * @description 渲染独立列或复合正文的可省略文本。
  * @param text 格式化后的完整文本
  * @param placement 字段在普通列或复合列中的位置
  * @param ellipsisMode 文本的省略位置
@@ -99,12 +72,11 @@ export function renderBadgeList(
  */
 export function renderCellText(
   text: string,
-  placement: FieldPlacement,
+  placement: Exclude<FieldPlacement, 'badge'>,
   ellipsisMode: RumEllipsisModeType,
   itemTextClass: string | undefined,
-  tools: HoverTools | undefined
+  tools: FieldHoverTools | undefined
 ) {
-  if (placement === 'badge') return renderBadgeText(text, tools);
   return (
     <RumEllipsisText
       {...(placement === 'item' ? overflowEvents(tools) : {})}
@@ -116,15 +88,67 @@ export function renderCellText(
 }
 
 /**
- * @description 用 CellIcon 渲染字段图标并合并当前位置的样式类。
+ * @description 标量与数组逐项使用相同的标签展示规则。
+ * @param context 字段值及所在行
+ * @param target 条件菜单定位字段及行所需的信息
+ * @param badge 标签专用的样式和选图规则
+ * @param tools 表格共用的悬浮层控制器
+ * @returns 标量标签或保留原始下标的标签列表
+ */
+export function renderFieldBadges(
+  context: ValueContext,
+  target: FieldTargetInfo,
+  badge: BadgeRule | undefined,
+  tools: FieldHoverTools
+) {
+  const renderBadge = (value: unknown, index?: number) => {
+    const valueContext = { ...context, placement: 'badge' as const, value };
+    const presentation = badge?.resolve?.(value);
+    const text = formatCellText(valueContext, presentation?.text);
+    const customContent = badge?.renderContent?.({ ...valueContext, index, presentation, text });
+    const icon = customContent === undefined ? renderFieldIcon(presentation?.icon) : null;
+    return (
+      <FieldTarget
+        style={presentation?.style}
+        class={[
+          'rum-field-badge',
+          badge?.className,
+          icon && 'rum-icon-text',
+          getRatingClass(context.field, value),
+          getConditionMenuClass(target.searchable),
+        ]}
+        fieldName={target.fieldName}
+        index={index}
+        rowId={target.rowId}
+      >
+        {icon}
+        {renderBadgeText(customContent === undefined ? text : customContent, tools)}
+      </FieldTarget>
+    );
+  };
+
+  if (!Array.isArray(context.value)) return renderBadge(context.value);
+  return context.value.map((value, index) =>
+    hasFieldValue(value) ? (
+      <span
+        key={index}
+        class='rum-field-badge-item'
+      >
+        {renderBadge(value, index)}
+      </span>
+    ) : null
+  );
+}
+
+/**
+ * @description 用 CellIcon 渲染已解析的字段图标。
  * @param config 字段或标签选出的图标配置
- * @param className 图标在当前位置使用的附加样式类
  * @returns 图标节点，无配置时返回 null
  */
-export function renderFieldIcon(config: CellIconConfig | undefined, className?: string) {
+export function renderFieldIcon(config: CellIconConfig | undefined) {
   return config ? (
     <CellIcon
-      class={[className, config.className]}
+      class={config.className}
       icon={config.icon}
     />
   ) : null;
@@ -135,7 +159,7 @@ export function renderFieldIcon(config: CellIconConfig | undefined, className?: 
  * @param tools 表格共用的悬浮层控制器，省略时由调用方负责悬浮交互
  * @returns 传给文本节点的事件集合
  */
-function overflowEvents(tools?: HoverTools) {
+function overflowEvents(tools?: FieldHoverTools) {
   if (!tools) return {};
   return {
     onClick: tools.hidePopover,
@@ -163,7 +187,7 @@ function overflowEvents(tools?: HoverTools) {
  * @param tools 表格共用的悬浮层控制器
  * @returns 无省略样式的标签文本节点
  */
-function renderBadgeText(text: string, tools?: HoverTools) {
+function renderBadgeText(text: VNodeChild, tools?: FieldHoverTools) {
   return (
     <span
       class='rum-field-text rum-field-text--no-ellipsis'

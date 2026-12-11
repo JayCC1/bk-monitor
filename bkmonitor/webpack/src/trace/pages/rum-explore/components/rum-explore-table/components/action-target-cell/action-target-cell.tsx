@@ -70,7 +70,7 @@ export default defineComponent({
     const renderDetails = () => {
       const container = document.createElement('div');
       // 全局 JSX.Element 与 RootRenderFunction 的 VNode 在 key 定义上不一致，这里收窄为 VNode。
-      render(<SelectorPanel selector={props.selector} /> as unknown as VNode, container);
+      render((<SelectorPanel selector={props.selector} />) as unknown as VNode, container);
       return container;
     };
 
