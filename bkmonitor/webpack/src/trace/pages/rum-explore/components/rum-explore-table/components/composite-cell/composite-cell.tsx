@@ -23,39 +23,77 @@
  * CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
  * IN THE SOFTWARE.
  */
-import { type PropType, type SlotsType, computed, defineComponent } from 'vue';
+import { type PropType, type SlotsType, defineComponent } from 'vue';
 import type { VNodeChild } from 'vue';
 
 import { ARRAY_ITEM_EMPTY_PLACEHOLDER } from '../../../../utils/array-field-formatter';
+import FieldValue from '../field-value/field-value';
+import FieldBadge from './field-badge';
 
-import type { CompositeRow, CompositeValue } from '../../../../typings';
+import type { RumEllipsisModeType } from '../../../../constants';
+import type {
+  CompositeRow,
+  CompositeValue,
+  FieldBadgeSlot,
+  FieldHoverTools,
+  FieldPresentation,
+  FieldValueSlot,
+  IRumSpanRecord,
+} from '../../../../typings';
 
 import './composite-cell.scss';
 
 export default defineComponent({
   name: 'RumCompositeCell',
   props: {
+    ellipsisMode: { type: String as PropType<RumEllipsisModeType>, required: true },
+    getPresentation: { type: Function as PropType<(fieldName: string) => FieldPresentation>, required: true },
+    hoverPopoverTools: { type: Object as PropType<FieldHoverTools>, required: true },
+    record: { type: Object as PropType<IRumSpanRecord>, required: true },
+    rowId: { type: String, required: true },
     /** 已按当前记录解析的可见行，保留协议中的顺序和分隔符。 */
     rows: { type: Array as PropType<CompositeRow[]>, required: true },
   },
   slots: Object as SlotsType<{
-    /** 渲染正文后的单个标签字段。 */
-    badge: (value: CompositeValue) => VNodeChild;
-    /** 渲染正文中的单个字段。 */
-    item: (value: CompositeValue) => VNodeChild;
+    /** 可替换单个标签，或调用 renderDefault 复用默认标签。 */
+    badge: (slot: FieldBadgeSlot) => VNodeChild;
+    /** 可替换单个正文字段，或调用 renderDefault 复用默认正文。 */
+    item: (slot: FieldValueSlot) => VNodeChild;
     /** 在当前行正文前插入入口。 */
     prefix: (row: CompositeRow) => VNodeChild;
     /** 在当前行标签后插入入口。 */
     suffix: (row: CompositeRow) => VNodeChild;
   }>,
-  setup(props) {
-    const isEmpty = computed(() => props.rows.length === 0);
-    return { isEmpty };
-  },
   render() {
-    if (this.isEmpty) {
+    if (!this.rows.length) {
       return <div class='explore-col rum-composite-col rum-empty-text'>{ARRAY_ITEM_EMPTY_PLACEHOLDER}</div>;
     }
+
+    const renderMember = ({ field, isPlaceholder, value }: CompositeValue, placement: 'badge' | 'item') => {
+      if (isPlaceholder) return <span class='rum-empty-text'>{ARRAY_ITEM_EMPTY_PLACEHOLDER}</span>;
+      const context = { field, fieldName: field.name, row: this.record, rowId: this.rowId, value };
+      const presentation = this.getPresentation(field.name);
+      if (placement === 'badge') {
+        return (
+          <FieldBadge
+            v-slots={this.$slots.badge && { badge: this.$slots.badge }}
+            context={{ ...context, placement }}
+            hoverPopoverTools={this.hoverPopoverTools}
+            presentation={presentation.badge}
+          />
+        );
+      }
+      return (
+        <FieldValue
+          v-slots={this.$slots.item && { value: this.$slots.item }}
+          context={{ ...context, placement }}
+          ellipsisMode={this.ellipsisMode}
+          hoverPopoverTools={this.hoverPopoverTools}
+          presentation={presentation}
+        />
+      );
+    };
+
     return (
       <div class='explore-col rum-composite-col'>
         {this.rows.map(row => (
@@ -72,7 +110,7 @@ export default defineComponent({
                     class='rum-composite-member'
                   >
                     {index > 0 && row.separator && <span class='rum-composite-separator'>{row.separator}</span>}
-                    {this.$slots.item?.(item)}
+                    {renderMember(item, 'item')}
                   </span>
                 ))}
               </span>
@@ -84,7 +122,7 @@ export default defineComponent({
                     key={badge.key}
                     class='rum-composite-badge'
                   >
-                    {this.$slots.badge?.(badge)}
+                    {renderMember(badge, 'badge')}
                   </span>
                 ))}
               </span>

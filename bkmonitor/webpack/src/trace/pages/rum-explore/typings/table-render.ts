@@ -37,8 +37,6 @@ import type { IUsePopoverTools } from '@/pages/alarm-center/components/alarm-tab
 /** 字段在复合标签位置的展示规则。 */
 export interface BadgeRule {
   className?: string;
-  /** 替换默认图标和文本。返回 undefined 时使用默认内容，外层标签负责交互。 */
-  renderContent?: (context: BadgeRenderContext) => VNodeChild;
   resolve?: (value: unknown) => BadgePresentation | undefined;
 }
 
@@ -152,7 +150,7 @@ export interface FieldPresentation {
   /** 字段出现在复合列正文时附加的文本样式类。 */
   itemTextClass?: string;
   /** 自定义字段展示文本，返回 undefined 时使用通用格式化。 */
-  formatText?: (context: ValueContext) => string | undefined;
+  formatText?: (context: ValueContext<'column' | 'item'>) => string | undefined;
   /** 根据原始值解析独立列和复合正文的图标及备用文案。 */
   resolveContent?: (value: unknown) => FieldContent;
   /** 配置存在时，独立列使用标签样式。 */
@@ -163,7 +161,7 @@ export interface FieldPresentation {
 
 /** 按字段名登记的 RUM 表格展示和交互规则。 */
 export interface FieldRule extends FieldPresentation {
-  /** 随当前检索视角变化的独立列布局和正文插槽。 */
+  /** 随当前检索视角变化的独立列布局和字段插槽。 */
   byMode?: Partial<Record<RumModeType, FieldModeRule>>;
   /** 独立列正文的自定义省略样式。 */
   columnEllipsisClass?: string;
@@ -173,6 +171,11 @@ export interface FieldRule extends FieldPresentation {
 
 /** 规则适配层向正文插槽提供的表格能力。 */
 export interface FieldRuleValueSlot extends FieldValueSlot {
+  ctx: RumRenderContext;
+}
+
+/** 规则适配层向标签插槽提供的表格能力。 */
+export interface FieldRuleBadgeSlot extends FieldBadgeSlot {
   ctx: RumRenderContext;
 }
 
@@ -201,11 +204,21 @@ export interface FieldValueRenderOptions {
 
 /** 正文插槽可完整替换节点，也可复用带条件菜单定位的默认正文。 */
 export interface FieldValueSlot {
-  context: ValueContext & { placement: Exclude<FieldPlacement, 'badge'> };
+  context: ValueContext<'column' | 'item'>;
   target: FieldTargetInfo;
   text: string;
   renderDefault: (options?: FieldValueRenderOptions) => VNodeChild;
   renderText: () => VNodeChild;
+}
+
+/** 单个标签的插槽参数，数组项的原始下标保存在 target 中。 */
+export interface FieldBadgeSlot {
+  className: Array<string | undefined>;
+  context: ValueContext<'badge'>;
+  style?: CSSProperties;
+  target: FieldTargetInfo;
+  renderContent: () => VNodeChild;
+  renderDefault: () => VNodeChild;
 }
 
 /** 当前表格实例的能力契约。视角由 getter 读取，避免捕获旧上下文。 */
@@ -235,13 +248,13 @@ export type RumSortOrder = '' | 'asc' | 'desc';
 export type SpanKindPrefixIcon = (typeof SPAN_KIND_MAPS)[number]['prefixIcon'];
 
 /** 独立列和复合成员共用的字段渲染参数。 */
-export interface ValueContext {
+export interface ValueContext<Placement extends FieldPlacement = FieldPlacement> {
   /** 用于枚举、单位和权限推导的字段元信息。 */
   field?: IRumField;
   /** 当前值所对应的真实字段名。 */
   fieldName: string;
   /** 当前字段在单元格中的展示位置。 */
-  placement: FieldPlacement;
+  placement: Placement;
   /** 提供详情、下钻和按行确定单位的原始记录。 */
   row: IRumSpanRecord;
   /** 单元格菜单回溯原始记录所用的行标识。 */
@@ -254,19 +267,12 @@ interface BadgePresentation extends FieldContent {
   style?: CSSProperties;
 }
 
-interface BadgeRenderContext extends Readonly<ValueContext> {
-  /** 当前数组成员的原始下标，标量标签没有下标。 */
-  index?: number;
-  placement: 'badge';
-  presentation?: Readonly<BadgePresentation>;
-  /** 按字段元数据和标签规则解析出的文本及外观。 */
-  text: string;
-}
-
-/** 字段在单个检索视角下的布局和正文渲染。 */
+/** 字段在单个检索视角下的布局和内容渲染。 */
 interface FieldModeRule {
   /** 只应用于独立列，与单元格有没有点击动作无关。 */
   columnAlign?: 'center' | 'left' | 'right';
+  /** 复合标签插槽。返回 undefined 时使用默认标签，null 表示不渲染。 */
+  renderBadge?: (slot: FieldRuleBadgeSlot) => VNodeChild;
   /** 独立列或复合正文插槽。返回 undefined 时使用默认正文，null 表示不渲染。 */
   renderValue?: (slot: FieldRuleValueSlot) => VNodeChild;
 }

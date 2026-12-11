@@ -29,13 +29,7 @@ import type { VNodeChild } from 'vue';
 import { type RumEllipsisModeType, RumEllipsisModeEnum } from '../../../../constants';
 import { hasFieldValue } from '../../column-builder/column-layout';
 import { getRatingClass } from '../../field-presentation';
-import {
-  formatCellText,
-  getConditionMenuClass,
-  renderCellText,
-  renderFieldBadges,
-  renderFieldIcon,
-} from './field-renderers';
+import { formatCellText, getConditionMenuClass, renderCellText, renderFieldIcon } from './field-renderers';
 import FieldTarget from './field-target';
 
 import type { FieldHoverTools, FieldPresentation, FieldValueSlot, ValueContext } from '../../../../typings';
@@ -46,9 +40,9 @@ export default defineComponent({
   name: 'RumFieldValue',
   props: {
     /** 当前字段所在位置、行和原始值。 */
-    context: { type: Object as PropType<ValueContext>, required: true },
+    context: { type: Object as PropType<ValueContext<'column' | 'item'>>, required: true },
     /** 当前字段的默认展示配置，正文可通过插槽定制。 */
-    presentation: { type: Object as PropType<FieldPresentation>, required: true },
+    presentation: { type: Object as PropType<Omit<FieldPresentation, 'badge'>>, required: true },
     /** 通用溢出提示使用的悬浮层控制器。 */
     hoverPopoverTools: { type: Object as PropType<FieldHoverTools>, required: true },
     /** 单元格文本省略方式，默认 ...yz（开头省略） */
@@ -56,7 +50,7 @@ export default defineComponent({
   },
   slots: Object as SlotsType<{ value: (slot: FieldValueSlot) => VNodeChild }>,
   /**
-   * @description 按字段位置渲染复合标签或正文，正文插槽可复用默认节点。
+   * @description 渲染独立列或复合正文，正文插槽可复用默认节点。
    * @returns 单元格内容，空值返回 null
    */
   render() {
@@ -69,8 +63,6 @@ export default defineComponent({
       rowId,
       searchable: !!field?.is_searched,
     };
-    if (placement === 'badge') return renderFieldBadges(this.context, target, presentation.badge, hoverPopoverTools);
-
     const content = presentation.resolveContent?.(value);
     const text = presentation.formatText?.(this.context) ?? formatCellText(this.context, content?.text);
     const renderText = (overflowTooltip = true) =>
@@ -107,7 +99,7 @@ export default defineComponent({
     };
 
     return this.$slots.value
-      ? this.$slots.value({ context: { ...this.context, placement }, renderDefault, renderText, target, text })
+      ? this.$slots.value({ context: this.context, renderDefault, renderText, target, text })
       : renderDefault();
   },
 });

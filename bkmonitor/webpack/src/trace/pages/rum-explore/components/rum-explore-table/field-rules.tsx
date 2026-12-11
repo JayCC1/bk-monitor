@@ -24,7 +24,7 @@
  * IN THE SOFTWARE.
  */
 import { Fragment, h } from 'vue';
-import type { VNode } from 'vue';
+import type { VNode, VNodeChild } from 'vue';
 
 import {
   RUM_OUTCOME_TYPE_MAP,
@@ -59,6 +59,7 @@ import type {
   FieldCellContext,
   FieldContent,
   FieldRule,
+  FieldRuleBadgeSlot,
   FieldRuleValueSlot,
   FieldValueRenderOptions,
 } from '../../typings';
@@ -101,22 +102,33 @@ export function extendFieldRule(
   };
 }
 
-/** 计数正文复用计数组件，独立列对齐在列布局中单独声明。 */
+/** 计数正文和标量标签复用计数组件。 */
 function countRule(drillDown: CountDrillDown) {
+  const renderCount = (slot: FieldRuleValueSlot | FieldRuleBadgeSlot, content: VNodeChild) => {
+    const { context, ctx, target } = slot;
+    const badge = 'className' in slot ? slot : undefined;
+    return (
+      <CountValue
+        style={badge?.style}
+        class={badge?.className}
+        drillDown={drillDown}
+        row={context.row}
+        target={target}
+        value={context.value}
+        onDrillDown={ctx.events.onCountClick}
+      >
+        {content}
+      </CountValue>
+    ) as unknown as VNode;
+  };
+
   return {
     columnAlign: 'right' as const,
-    renderValue: ({ context, ctx, renderText, target, text }: FieldRuleValueSlot) =>
-      (
-        <CountValue
-          drillDown={drillDown}
-          row={context.row}
-          target={target}
-          value={context.value}
-          onDrillDown={ctx.events.onCountClick}
-        >
-          {context.placement === 'column' ? text : renderText()}
-        </CountValue>
-      ) as unknown as VNode,
+    renderValue: (slot: FieldRuleValueSlot) =>
+      renderCount(slot, slot.context.placement === 'column' ? slot.text : slot.renderText()),
+    renderBadge: (slot: FieldRuleBadgeSlot) => {
+      if (slot.target.index === undefined) return renderCount(slot, slot.renderContent());
+    },
   };
 }
 

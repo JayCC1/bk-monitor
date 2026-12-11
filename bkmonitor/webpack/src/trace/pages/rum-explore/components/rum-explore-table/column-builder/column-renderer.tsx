@@ -37,14 +37,13 @@ import type {
   TableCellRenderContext,
 } from '../../../../trace-explore/components/trace-explore-table/typing';
 import type {
-  CompositeValue,
+  FieldBadgeSlot,
   FieldValueSlot,
   IRumField,
   IRumSpanRecord,
   RumModeType,
   RumRenderContext,
   RumSortOrder,
-  ValueContext,
 } from '../../../typings';
 import type { resolveColumnLayout } from './column-layout';
 import type { SlotReturnValue } from 'tdesign-vue-next';
@@ -74,26 +73,21 @@ export const buildRumColumnRenderer = (
   const { events, hoverPopoverTools } = renderCtx;
   const columnAlign = layout.sections ? undefined : fieldRule.byMode?.[mode]?.columnAlign;
   const rightAligned = columnAlign === 'right';
-  const renderFieldValue = (context: ValueContext) => {
-    const rule = context.fieldName === fieldName ? fieldRule : getFieldRule(context.fieldName);
-    const renderValue = context.placement !== 'badge' ? rule.byMode?.[mode]?.renderValue : undefined;
-    return (
-      <FieldValue
-        v-slots={
-          renderValue && {
-            value: (slot: FieldValueSlot) => {
-              const content = renderValue({ ...slot, ctx: renderCtx });
-              return content === undefined ? slot.renderDefault() : content;
-            },
-          }
-        }
-        context={context}
-        ellipsisMode={ellipsisMode}
-        hoverPopoverTools={hoverPopoverTools}
-        presentation={rule}
-      />
-    );
+  const getMemberRule = (name: string) => (name === fieldName ? fieldRule : getFieldRule(name));
+  const renderValue = (slot: FieldValueSlot) => {
+    const content = getMemberRule(slot.context.fieldName).byMode?.[mode]?.renderValue?.({ ...slot, ctx: renderCtx });
+    return content === undefined ? slot.renderDefault() : content;
   };
+  const renderBadge = (slot: FieldBadgeSlot) => {
+    const content = getMemberRule(slot.context.fieldName).byMode?.[mode]?.renderBadge?.({ ...slot, ctx: renderCtx });
+    return content === undefined ? slot.renderDefault() : content;
+  };
+  const hasCustomItems = layout.sections?.some(({ items }) =>
+    items.some(({ field }) => getMemberRule(field.name).byMode?.[mode]?.renderValue)
+  );
+  const hasCustomBadges = layout.sections?.some(({ badges }) =>
+    badges.some(({ field }) => getMemberRule(field.name).byMode?.[mode]?.renderBadge)
+  );
   return {
     align: columnAlign ?? column.align,
     title: () =>
@@ -121,32 +115,19 @@ export const buildRumColumnRenderer = (
           rule: fieldRule,
           sections: layout.sections,
         });
-        /**
-         * @description 渲染复合列成员，保留主字段占位并按标签位置应用展示配置。
-         * @param {CompositeValue} member 当前记录解析出的字段和值
-         * @param {'badge' | 'item'} placement 成员在复合行中的位置
-         * @returns 当前成员的渲染节点
-         */
-        const renderMember = (member: CompositeValue, placement: 'badge' | 'item') => {
-          if (member.isPlaceholder) return <span class='rum-empty-text'>{ARRAY_ITEM_EMPTY_PLACEHOLDER}</span>;
-          return renderFieldValue({
-            field: member.field,
-            fieldName: member.field.name,
-            placement,
-            row,
-            rowId,
-            value: member.value,
-          });
-        };
-
         return (
           <CompositeCell
             {...attributes}
             v-slots={{
               ...slots,
-              item: (item: CompositeValue) => renderMember(item, 'item'),
-              badge: (badge: CompositeValue) => renderMember(badge, 'badge'),
+              ...(hasCustomItems && { item: renderValue }),
+              ...(hasCustomBadges && { badge: renderBadge }),
             }}
+            ellipsisMode={ellipsisMode}
+            getPresentation={getMemberRule}
+            hoverPopoverTools={hoverPopoverTools}
+            record={row}
+            rowId={rowId}
             rows={rows}
           />
         ) as unknown as SlotReturnValue;
@@ -168,7 +149,13 @@ export const buildRumColumnRenderer = (
       const content = (
         <div class={fieldRule.columnEllipsisClass ?? ctx.isEnabledCellEllipsis(column)}>
           {hasFieldValue(value) ? (
-            renderFieldValue({ field, fieldName, placement: 'column', row, rowId, value })
+            <FieldValue
+              v-slots={fieldRule.byMode?.[mode]?.renderValue && { value: renderValue }}
+              context={{ field, fieldName, placement: 'column', row, rowId, value }}
+              ellipsisMode={ellipsisMode}
+              hoverPopoverTools={hoverPopoverTools}
+              presentation={fieldRule}
+            />
           ) : (
             <span class='rum-empty-text'>{ARRAY_ITEM_EMPTY_PLACEHOLDER}</span>
           )}
