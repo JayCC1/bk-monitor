@@ -46,13 +46,11 @@ export interface Access {
 }
 
 /**
- * 真实接口与模拟数据源共用的能力边界
- * @description 上层的预览、写入与回读只依赖此接口声明的方法，不感知具体数据来源；
+ * 告警治理的数据源接口
+ * @description 声明权限、目录、预览、写入与回读所需的操作；
  * 未提供 history 时页面展示未接入提示，不能用当前规则调试代替历史
  */
 export interface GovernanceSource {
-  /** 是否使用模拟数据源 */
-  mock: boolean;
   /** 可选的资源管理页入口地址，缺失时不展示跳转链接 */
   resourceUrl?: string;
   /** 新建规则组 */

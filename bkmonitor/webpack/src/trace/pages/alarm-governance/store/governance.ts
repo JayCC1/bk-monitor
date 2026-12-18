@@ -58,12 +58,12 @@ export const useGovernanceStore = defineStore('alarm-governance', () => {
   const lookups = shallowRef<Lookups>({ teams: [], processes: [] });
   /** 匹配字段能力集合 */
   const fields = shallowRef<MatchFields>();
-  /** 开发构建下使用的模拟场景标识 */
-  const mockScenario = shallowRef('');
   /** 首次加载状态 */
   const loading = shallowRef(true);
   /** 列表刷新状态 */
   const refreshing = shallowRef(false);
+  const lookupsLoading = shallowRef(false);
+  const fieldsLoading = shallowRef(false);
   /** 目录加载错误信息 */
   const error = shallowRef('');
   /** 候选数据加载错误信息 */
@@ -153,12 +153,16 @@ export const useGovernanceStore = defineStore('alarm-governance', () => {
    */
   async function loadLookups() {
     const current = source.value;
+    if (!current || lookupsLoading.value) return;
+    lookupsLoading.value = true;
     lookupError.value = '';
     try {
       const list = await current.lookups(access.value.teams);
       if (current === source.value) lookups.value = list;
     } catch (e) {
       if (current === source.value) lookupError.value = errorText(e, translate('告警组或流程加载失败'));
+    } finally {
+      if (current === source.value) lookupsLoading.value = false;
     }
   }
 
@@ -168,14 +172,17 @@ export const useGovernanceStore = defineStore('alarm-governance', () => {
    */
   async function loadFields() {
     const current = source.value;
-    if (!current) return;
-    const next = current.createFields();
-    fields.value = next;
+    if (!current || fieldsLoading.value) return;
+    fieldsLoading.value = true;
     fieldError.value = '';
     try {
+      const next = current.createFields();
+      fields.value = next;
       await next.fetchAllData();
     } catch (e) {
-      if (fields.value === next) fieldError.value = errorText(e, translate('匹配字段加载失败'));
+      if (current === source.value) fieldError.value = errorText(e, translate('匹配字段加载失败'));
+    } finally {
+      if (current === source.value) fieldsLoading.value = false;
     }
   }
 
@@ -188,28 +195,25 @@ export const useGovernanceStore = defineStore('alarm-governance', () => {
     sequence++;
     source.value = undefined;
     access.value = emptyAccess();
+    lookupsLoading.value = false;
+    fieldsLoading.value = false;
   }
 
   /**
    * 启动指定空间的治理数据加载
-   * @description 重置状态并绑定新的取消控制器，空间或模拟场景变化时清空筛选条件；校验空间标识后按构建环境
-   * 选择模拟或真实数据源，依次加载权限、候选数据、匹配字段与目录（无查看权限时提前结束）；
-   * 开发构建仅允许切换模拟场景，参数缺失、无效或加载失败都不能改走真实接口
+   * @description 重置状态并绑定新的取消控制器，切换空间时清空筛选条件。真实权限检查通过后加载目录与候选。
    * @param {number} id - 业务空间标识
-   * @param {string} scenario - 开发构建下的模拟场景标识，缺省为 demo，非开发构建忽略
    * @param {Translate} t - 国际化翻译函数
    * @param {boolean} readonly - 是否只读进入，只读时关闭管理权限
    */
-  async function start(id: number, scenario: string, t: Translate, readonly: boolean) {
+  async function start(id: number, t: Translate, readonly: boolean) {
     stop();
     const current = new AbortController();
     controller = current;
     translate = t;
-    const nextScenario = process.env.NODE_ENV === 'development' ? scenario || 'demo' : '';
-    if (id !== bizId.value || nextScenario !== mockScenario.value) {
+    if (id !== bizId.value) {
       filter.value = { group: 0, search: '', mode: '', status: '' };
     }
-    mockScenario.value = nextScenario;
     bizId.value = id;
     loading.value = true;
     refreshing.value = false;
@@ -222,12 +226,7 @@ export const useGovernanceStore = defineStore('alarm-governance', () => {
     fields.value = undefined;
     try {
       if (!Number.isSafeInteger(id) || id === 0 || id === -1) throw new Error(t('业务空间尚未解析，暂时无法加载规则'));
-      // 联调前开发构建只允许切换模拟场景。参数缺失、无效或加载失败都不能改走真实接口。
-      const next =
-        process.env.NODE_ENV === 'development'
-          ? (await import('../mock/source')).mockSource(id, nextScenario, t)
-          : realSource(id, t, current.signal);
-      if (current.signal.aborted) return;
+      const next = realSource(id, t, current.signal);
       source.value = next;
       const perms = await next.permissions();
       if (current.signal.aborted) return;
@@ -247,8 +246,6 @@ export const useGovernanceStore = defineStore('alarm-governance', () => {
   return {
     /** 当前空间绑定的数据源 */
     source,
-    /** 开发构建下使用的模拟场景标识 */
-    mockScenario,
     /** 当前业务空间标识 */
     bizId,
     /** 规则组与规则的目录数据 */
@@ -275,6 +272,8 @@ export const useGovernanceStore = defineStore('alarm-governance', () => {
     loading,
     /** 列表刷新状态 */
     refreshing,
+    lookupsLoading,
+    fieldsLoading,
     /** 目录加载错误信息 */
     error,
     /** 候选数据加载错误信息 */

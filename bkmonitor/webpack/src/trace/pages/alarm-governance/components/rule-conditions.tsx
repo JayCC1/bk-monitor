@@ -366,7 +366,9 @@ export default defineComponent({
             <div
               ref='selector'
               class='ag-condition-selector'
+              aria-busy={this.store.fieldsLoading}
             >
+              {this.store.fieldsLoading && <div role='status'>{this.t('加载中…')}</div>}
               {this.searchError && (
                 <div
                   class='ag-condition-selector-error'

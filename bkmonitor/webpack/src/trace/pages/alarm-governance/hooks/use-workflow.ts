@@ -128,17 +128,12 @@ export function useWorkflow() {
 
   /**
    * 跳转到指定路由
-   * @description 开发构建下保留模拟场景查询参数，避免跳转后丢失联调状态
    * @param {string} name - 目标路由名称
    * @param {number} [id] - 可选的路由标识参数
    * @returns 路由跳转的 Promise
    */
   function navigate(name: string, id?: number) {
-    const query =
-      process.env.NODE_ENV === 'development' && route.query.governanceMock
-        ? { governanceMock: route.query.governanceMock }
-        : {};
-    return router.push({ name, params: id ? { id } : {}, query });
+    return router.push({ name, params: id ? { id } : {} });
   }
 
   /**

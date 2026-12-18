@@ -289,6 +289,7 @@ export default defineComponent({
                     />
                   </ValidationField>
                 </div>
+                {store.lookupsLoading && <div role='status'>{t('加载中…')}</div>}
                 {store.lookupError && (
                   <div class='ag-editor-lookup-error'>
                     {store.lookupError}

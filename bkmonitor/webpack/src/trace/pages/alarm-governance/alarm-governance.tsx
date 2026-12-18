@@ -49,7 +49,7 @@ export default defineComponent({
   setup() {
     /** 国际化翻译函数 */
     const { t } = useI18n();
-    /** 当前路由信息，用于判断页面类型并读取规则组 ID 与模拟场景 */
+    /** 当前路由信息，用于判断页面类型并读取规则组 ID */
     const route = useRoute();
     /** 应用级 store，提供当前业务标识 */
     const app = useAppStore();
@@ -63,20 +63,16 @@ export default defineComponent({
     const config = computed(() => route.name !== 'alarm-governance');
     /** 编辑态的规则组 ID，新建时为 undefined */
     const id = computed(() => (route.name === 'alarm-governance-edit' ? Number(route.params.id) : undefined));
-    /** 开发构建下取自路由 governanceMock 的模拟场景，留空时回退默认场景；生产构建恒为空 */
-    const scenario = computed(() =>
-      process.env.NODE_ENV === 'development' ? String(route.query.governanceMock || '') : ''
-    );
     /**
      * 重新初始化治理数据源
-     * @description 先清理当前编辑流程，再按当前业务、模拟场景与只读态启动数据源，启动过程异步执行且不阻塞
+     * @description 先清理当前编辑流程，再按当前业务与只读态启动数据源
      */
     function start() {
       flow.reset();
-      void store.start(Number(app.bizId), scenario.value, t, readonly);
+      void store.start(Number(app.bizId), t, readonly);
     }
-    // 列表和配置页共用数据源。切换业务或 Mock 场景时重新初始化，模块内导航只清理当前编辑流程。
-    watch([() => app.bizId, scenario], start, { immediate: true });
+    // 列表和配置页共用数据源。切换业务时重新初始化，模块内导航只清理当前编辑流程。
+    watch(() => app.bizId, start, { immediate: true });
     watch(
       () => route.fullPath,
       () => flow.reset()
@@ -174,14 +170,13 @@ export default defineComponent({
                     </span>
                   </>
                 )}
-                {store.mockScenario && <span class='ag-mock'>Mock · {store.mockScenario}</span>}
               </div>
             ),
             append: () =>
               !config && (
                 <div class='ag-nav-actions'>
                   <Button
-                    disabled={store.loading || denied || !store.source}
+                    disabled={store.loading || !!store.error || denied || !store.source}
                     onClick={() => {
                       flow.results.value = { history: true };
                     }}
@@ -193,7 +188,9 @@ export default defineComponent({
                     {t('历史命中')}
                   </Button>
                   <Button
-                    disabled={!store.access.manage || !store.supportsR2 || flow.busy.value}
+                    disabled={
+                      store.loading || !!store.error || !store.access.manage || !store.supportsR2 || flow.busy.value
+                    }
                     theme='primary'
                     outline
                     onClick={() => {
@@ -215,7 +212,7 @@ export default defineComponent({
         {!store.loading && !denied && !store.error && !store.supportsR2 && (
           <div class='ag-page-banner'>{t('当前环境不支持 R2，已禁用新版编辑与调试')}</div>
         )}
-        {!config && !denied && (store.lookupError || store.fieldError) && (
+        {!denied && !store.error && (store.lookupError || (!config && store.fieldError)) && (
           <div class='ag-page-banner'>
             {store.lookupError || store.fieldError}
             <Button
