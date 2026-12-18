@@ -66,7 +66,15 @@ export const ModePicker = defineComponent({
             onChange={v => this.$emit('change', toggleMode(this.rule, mode, !!v))}
           >
             {this.t(modeNames[mode])}
-            {mode === 'noise' && <span class='ag-hint'>{this.t('与其他处理方式互斥')}</span>}
+            {mode === 'noise' && (
+              <span class='ag-mode-hint'>
+                <i
+                  class='icon-monitor icon-hint ag-hint-icon'
+                  aria-hidden='true'
+                />
+                {this.t('与其他处理方式互斥')}
+              </span>
+            )}
           </Checkbox>
         ))}
       </div>
@@ -129,7 +137,7 @@ export const NoiseFields = defineComponent({
             </Checkbox>
           </div>
         </ValidationField>
-        {retained && <span class='ag-hint'>{t('请至少选择一个降噪方向')}</span>}
+        {retained && <span class='ag-noise-scope-hint'>{t('请至少选择一个降噪方向')}</span>}
         <label>{t('降噪备注')}</label>
         <ValidationField message={this.errors.remark}>
           <Input
@@ -194,7 +202,7 @@ export default defineComponent({
      * @param {boolean} [required] - 是否标记为必填
      * @returns {VNode} 标签节点
      */
-    const label = (text: string, required = false) => <label class={{ 'ag-required': required }}>{t(text)}</label>;
+    const label = (text: string, required = false) => <label class={{ 'ag-field-required-label': required }}>{t(text)}</label>;
     /**
      * 渲染多选下拉框
      * @description 候选项不完整时补回规则已有标识，避免编辑其他字段时误清空；无告警组查看权限时禁用
@@ -267,7 +275,7 @@ export default defineComponent({
                   onChange={conditions => patch({ conditions })}
                 />
               </ValidationField>
-              {batch && <div class='ag-warn'>{t('此操作会整套替换选中规则的匹配条件')}</div>}
+              {batch && <div class='ag-field-batch-warning'>{t('此操作会整套替换选中规则的匹配条件')}</div>}
             </>
           );
         case 'enabled':
@@ -417,8 +425,15 @@ export default defineComponent({
                       type='button'
                       onClick={() => patch({ severity: level })}
                     >
-                      <span class={`ag-severity level-${level}`}>
-                        <i class='icon-monitor icon-mc-alarm-abnormal' />
+                      <span class={`ag-severity-option level-${level}`}>
+                        <i
+                          class={[
+                            'icon-monitor',
+                            'ag-option-severity-icon',
+                            level === 1 ? 'icon-ERROR' : 'icon-mc-alarm-abnormal',
+                          ]}
+                          aria-hidden='true'
+                        />
                         {t(severityNames[level])}
                       </span>
                     </button>

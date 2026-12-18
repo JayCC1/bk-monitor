@@ -231,7 +231,7 @@ export default defineComponent({
             {rowButtons.map(([op, icon, label]) => (
               <span
                 key={op}
-                class='ag-icon-tip'
+                class='ag-row-tool-tip'
                 v-tippy={{ content: t(label), theme: 'dark', trigger: 'mouseenter focusin' }}
               >
                 <button
@@ -273,7 +273,7 @@ export default defineComponent({
      * @param {string} key - 标题文案键
      * @returns {VNode} 配置态下带必填标记的标题节点
      */
-    const title = (key: string) => <span class={{ 'ag-required': config }}>{t(key)}</span>;
+    const title = (key: string) => <span class={{ 'ag-rule-column-required': config }}>{t(key)}</span>;
     /** 表格列定义，按配置态与分组范围动态追加 */
     const columns: TableProps['columns'] = [
       {
@@ -329,7 +329,7 @@ export default defineComponent({
             <div class='ag-group-name'>
               <PriorityBadge value={group.priority} />
               <span
-                class='ag-ellipsis'
+                class='ag-rule-group-label'
                 v-overflow-tips={{ theme: 'dark text-wrap', allowHTML: false }}
               >
                 {group.name}

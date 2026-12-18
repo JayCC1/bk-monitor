@@ -49,9 +49,16 @@
     padding-left: 4px;
     color: #c1cde5;
 
-    .ag-add {
+    .ag-condition-add-icon {
+      flex: none;
       margin: 2px;
+      line-height: 1;
       color: #3974ff;
+
+      &::before {
+        display: block;
+        scale: 1.375;
+      }
     }
 
     &:not(:first-child) {
@@ -124,21 +131,21 @@
       background: #e5edff;
     }
   }
-}
 
-.ag-conditions.is-editable {
-  min-height: 36px;
-  padding: 4px 8px;
-  background: white;
-  border: 1px solid #c1cde5;
-  border-radius: 4px;
-  transition: border-color 0.15s;
+  &.is-editable {
+    min-height: 36px;
+    padding: 4px 8px;
+    background: white;
+    border: 1px solid #c1cde5;
+    border-radius: 4px;
+    transition: border-color 0.15s;
 
-  &:hover,
-  &:focus-within,
-  &.is-open,
-  &[aria-expanded='true'] {
-    border-color: #3974ff;
+    &:hover,
+    &:focus-within,
+    &.is-open,
+    &[aria-expanded='true'] {
+      border-color: #3974ff;
+    }
   }
 }
 
@@ -154,16 +161,6 @@
     min-width: 0;
     border: none;
     box-shadow: none;
-
-    @media (width <= 744px) {
-      .component-top-right {
-        padding-inline: 12px;
-      }
-
-      .component-bottom .desc-item {
-        display: none;
-      }
-    }
 
     .component-top-left,
     .component-top-right {
@@ -187,16 +184,9 @@
     padding: 8px 12px;
     border-top: 1px solid #dde3f0;
 
-    @media (width <= 560px) {
-      flex-direction: column;
-      align-items: stretch;
-
-      .bk-input {
-        flex: none;
-      }
-    }
-
     .bk-input {
+      @include input-control.input-appearance;
+
       flex: 1;
       min-width: 0;
     }
@@ -206,11 +196,34 @@
     }
   }
 
-  .ag-error {
+  .ag-condition-selector-error {
     padding: 8px;
+    color: #e54040;
+    overflow-wrap: anywhere;
   }
 }
 
-.ag-custom-key .bk-input {
-  @include input-control.input-appearance;
+@media (width <= 744px) {
+  .ag-condition-selector {
+    .vue3_retrieval-filter__ui-selector-options-component {
+      .component-top-right {
+        padding-inline: 12px;
+      }
+
+      .component-bottom {
+        .desc-item {
+          display: none;
+        }
+      }
+    }
+  }
+}
+
+@media (width <= 560px) {
+  .ag-condition-selector {
+    .ag-custom-key {
+      flex-direction: column;
+      align-items: stretch;
+    }
+  }
 }

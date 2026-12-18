@@ -91,7 +91,9 @@ export default defineComponent({
             <div class='ag-preview-list'>
               <p>{t('基于最近 7 天内最新 1000 条告警模拟，不会发送通知或触发分析。')}</p>
               {entries.length > 1 && (
-                <p class='ag-warn'>{t('各组独立模拟，结果不可相加。确认后逐组保存，已成功的组不会重复提交。')}</p>
+                <p class='ag-preview-multi-group-note'>
+                  {t('各组独立模拟，结果不可相加。确认后逐组保存，已成功的组不会重复提交。')}
+                </p>
               )}
               {entries.map(entry => {
                 const { change, preview, state } = entry;
@@ -121,7 +123,7 @@ export default defineComponent({
                     </ValidationField>
                     {entry.error && !entry.fieldErrors && (
                       <div
-                        class='ag-banner'
+                        class='ag-preview-request-error'
                         role='alert'
                       >
                         {entry.error}
@@ -135,11 +137,13 @@ export default defineComponent({
                       })}
                     </div>
                     {change.deleted.length > 0 && (
-                      <div class='ag-warn'>
+                      <div class='ag-preview-delete-warning'>
                         {t('将删除规则')} #{change.deleted.join(', #')}
                       </div>
                     )}
-                    {!rules.length && <div class='ag-error'>{t('将清空该组的全部规则，操作无法撤销')}</div>}
+                    {!rules.length && (
+                      <div class='ag-preview-empty-warning'>{t('将清空该组的全部规则，操作无法撤销')}</div>
+                    )}
                     {stats && (
                       <>
                         <div>
@@ -179,7 +183,7 @@ export default defineComponent({
           ),
           /** 渲染弹窗底部操作区，依据重试与清空标记切换主按钮主题、文案与动作 */
           footer: () => (
-            <div class='ag-buttons'>
+            <div class='ag-preview-footer'>
               <Button
                 loading={flow.busy.value}
                 theme={this.destructive && !this.retry ? 'danger' : 'primary'}

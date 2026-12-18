@@ -30,7 +30,7 @@ import { useI18n } from 'vue-i18n';
 
 import { useResults } from '../hooks/use-results';
 import { modeNames, modes } from '../utils/rules';
-import ActionSummary from './action-summary';
+import ActionSummary, { modeIcons } from './action-summary';
 import PriorityBadge from './priority-badge';
 import ResultTable from './result-table';
 import SearchInput from './search-input';
@@ -82,12 +82,12 @@ export default defineComponent({
     const panelTitle = (group: ResultGroup) => (
       <div class='ag-panel-title'>
         <b
-          class='ag-ellipsis'
+          class='ag-result-group-label'
           v-overflow-tips={{ theme: 'dark text-wrap', allowHTML: false }}
         >
           {group.name}
         </b>
-        <span class='ag-chip'>{group.rules.length}</span>
+        <span class='ag-panel-rule-count'>{group.rules.length}</span>
         <span class='ag-panel-priority'>
           {t('优先级')}
           <PriorityBadge
@@ -118,7 +118,7 @@ export default defineComponent({
                   rule={match.rule}
                   compact
                 />
-                {match.changed && <span class='ag-chip'>{t('已修改')}</span>}
+                {match.changed && <span class='ag-result-changed-label'>{t('已修改')}</span>}
               </div>
               <ResultTable
                 rows={match.rows}
@@ -282,7 +282,7 @@ export default defineComponent({
                         label: () => (
                           <span class='ag-tab-label'>
                             <i
-                              class={['ag-svg', `ag-mode-${mode}`]}
+                              class={['icon-monitor', modeIcons[mode], 'ag-tab-icon']}
                               aria-hidden='true'
                             />
                             {t(modeNames[mode])}

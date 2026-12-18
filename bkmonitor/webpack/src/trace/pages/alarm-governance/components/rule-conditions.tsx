@@ -351,7 +351,7 @@ export default defineComponent({
           >
             {this.value.length ? (
               <i
-                class='ag-svg ag-add'
+                class='icon-monitor icon-mc-add ag-condition-add-icon'
                 v-tippy={{ content: this.t('添加匹配条件'), theme: 'dark' }}
               />
             ) : (
@@ -369,14 +369,14 @@ export default defineComponent({
             >
               {this.searchError && (
                 <div
-                  class='ag-error'
+                  class='ag-condition-selector-error'
                   role='alert'
                 >
                   {this.searchError}
                 </div>
               )}
               {this.store.fieldError && (
-                <div class='ag-error'>
+                <div class='ag-condition-selector-error'>
                   {this.store.fieldError}{' '}
                   <Button
                     text

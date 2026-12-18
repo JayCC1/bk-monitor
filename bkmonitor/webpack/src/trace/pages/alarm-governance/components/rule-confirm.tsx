@@ -199,7 +199,7 @@ export default defineComponent({
               }}
             >
               <i
-                class={['ag-confirm-icon', { 'is-danger': remove }]}
+                class={['icon-monitor', 'icon-warning', 'ag-confirm-icon', { 'is-danger': remove }]}
                 aria-hidden='true'
               />
               <div>

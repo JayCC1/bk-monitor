@@ -122,7 +122,7 @@ export default defineComponent({
           <summary>
             {!this.history && (!row.effective || !!reasons.length) && <span class='ag-suppressed'>{status}</span>}
             <span
-              class='ag-ellipsis'
+              class='ag-result-content-preview'
               v-overflow-tips={{ theme: 'dark text-wrap', allowHTML: false }}
             >
               {sample.content || '--'}
@@ -143,7 +143,7 @@ export default defineComponent({
                 {reasons.map(([name, code], i) => (
                   <p
                     key={i}
-                    class='ag-warn'
+                    class='ag-result-suppression-reason'
                   >
                     {name} · {reasonKeys[code] ? t(reasonKeys[code]) : code}
                   </p>
@@ -204,7 +204,7 @@ export default defineComponent({
         minWidth: 180,
         cell: (_, { row }) => (
           <a
-            class={['ag-alert-name', 'ag-ellipsis', `level-${row.sample.severity}`]}
+            class={['ag-alert-name', `level-${row.sample.severity}`]}
             v-overflow-tips={{ theme: 'dark text-wrap', allowHTML: false }}
             href={getAlarmCenterDetailUrl(row.sample.id, {}, store.bizId)}
             rel='noopener noreferrer'
@@ -234,7 +234,7 @@ export default defineComponent({
         width: 145,
         cell: (_, { row }) => (
           <span
-            class='ag-ellipsis'
+            class='ag-result-group-name'
             v-overflow-tips={{ theme: 'dark text-wrap', allowHTML: false }}
           >
             {row.groupName}

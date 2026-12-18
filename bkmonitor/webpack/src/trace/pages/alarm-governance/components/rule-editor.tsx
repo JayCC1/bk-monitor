@@ -228,7 +228,7 @@ export default defineComponent({
             <div class='ag-drawer-body'>
               {this.requestError && (
                 <div
-                  class='ag-banner'
+                  class='ag-editor-request-error'
                   role='alert'
                 >
                   {this.requestError}
@@ -241,7 +241,7 @@ export default defineComponent({
                 {!this.actionsOnly && (
                   <>
                     <div class='ag-editor-field'>
-                      <label class='ag-required'>{t('所属规则组')}</label>
+                      <label class='ag-editor-required-label'>{t('所属规则组')}</label>
                       <ValidationField message={errors.groupId}>
                         <Select
                           v-slots={{
@@ -278,7 +278,7 @@ export default defineComponent({
                   </>
                 )}
                 <div class='ag-editor-field'>
-                  <label class='ag-required'>{t('处理方式')}</label>
+                  <label class='ag-editor-required-label'>{t('处理方式')}</label>
                   <ValidationField
                     class='ag-validation-inset'
                     message={errors.modes}
@@ -290,7 +290,7 @@ export default defineComponent({
                   </ValidationField>
                 </div>
                 {store.lookupError && (
-                  <div class='ag-error'>
+                  <div class='ag-editor-lookup-error'>
                     {store.lookupError}
                     <Button
                       text
