@@ -24,7 +24,53 @@
  * IN THE SOFTWARE.
  */
 import type { groupMatches } from '../utils/matches';
-import type { Rule, Sample } from './models';
+import type { HistoryAlertDTO, HistoryMetaDTO, HistoryRuleSnapshot } from './api';
+import type { Condition, Rule, Sample } from './models';
+
+export interface HistoryGroup {
+  id: number;
+  matches: HistoryMatch[];
+  name: string;
+  priority: null | number;
+}
+
+export interface HistoryMatch {
+  conditions?: Condition[];
+  id: number;
+  samples: HistorySample[];
+  /** 缺快照时只允许展示历史 ID 与样本。 */
+  snapshot?: HistoryRuleSnapshot;
+}
+
+export interface HistoryResult {
+  groups: HistoryGroup[];
+  meta: HistoryMetaDTO;
+}
+
+export interface HistoryRow extends Omit<MatchRow, 'priority' | 'rule' | 'sample'> {
+  history: true;
+  priority: null | number;
+  rule: HistoryMatch;
+  sample: HistorySample;
+}
+
+/** 建档时的命中证据，疑似命中与确认压制分别保留。 */
+export interface HistorySample extends Pick<
+  Sample,
+  'actions' | 'blockedScopes' | 'content' | 'id' | 'name' | 'noiseScopes' | 'result' | 'severity' | 'suppressed'
+> {
+  attributesSelected?: boolean;
+  complete: boolean;
+  evaluation?: HistoryAlertDTO['dispatch_evaluation'];
+  followGroups?: number[];
+  itsmActions?: Record<string, number[]>;
+  matchedAt?: number;
+  noticeAppointees?: number[];
+  state: HistorySampleState;
+  time: number;
+}
+
+export type HistorySampleState = 'effective' | 'suppressed' | 'unknown';
 
 /**
  * 结果列表的单行数据
@@ -52,3 +98,5 @@ export interface MatchRow {
  * @description 由 groupMatches 的返回值元素推导，附带按规则聚合的行集合
  */
 export type ResultGroup = ReturnType<typeof groupMatches>[number];
+
+export type ResultRow = HistoryRow | MatchRow;

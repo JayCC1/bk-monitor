@@ -78,16 +78,28 @@ const time = [0, 3000000000];
 // 测试只给出待操作的表单输入。没有指定写入预期时，保存必须失败，避免用请求体自动生成成功结果。
 function context({ size = 3, version = 2 } = {}) {
   const groups = [1, 2].map(id => ({
-    id, bizId: 2, name: String(id), priority: id, settings: { public_conditions: false }, editable: true, version,
+    id,
+    bizId: 2,
+    name: String(id),
+    priority: id,
+    settings: { public_conditions: false },
+    editable: true,
+    version,
   }));
-  const row = (id, groupId, config) => readRule({
-    id, assign_group_id: groupId, bk_biz_id: 2, is_enabled: true,
-    conditions: [{ field: 'ip', value: [''] }], ...config,
-  });
+  const row = (id, groupId, config) =>
+    readRule({
+      id,
+      assign_group_id: groupId,
+      bk_biz_id: 2,
+      is_enabled: true,
+      conditions: [{ field: 'ip', value: [''] }],
+      ...config,
+    });
   const ai = { ai_analysis: { alert_chat_ids: ['a'], incident_chat_ids: ['b'] } };
   const rules = [
     row(1, 1, {
-      user_groups: [1], dispatch_config: ai,
+      user_groups: [1],
+      dispatch_config: ai,
       actions: [{ action_type: 'notice', upgrade_config: { is_enabled: true, upgrade_interval: 1, user_groups: [2] } }],
     }),
     row(2, 1, { user_groups: [1], actions: [{ action_type: 'notice' }] }),
@@ -105,6 +117,11 @@ function context({ size = 3, version = 2 } = {}) {
   return { source, bizId: 2, t, active: () => true, groups, rules };
 }
 
+async function entryFor(ctx, id = 1) {
+  const row = ctx.rules.find(item => item.groupId === id);
+  return createEntry((await mergeRows(ctx, [row], [{ ...row, enabled: !row.enabled }]))[0]);
+}
+
 // 回读值由各用例独立指定，不从待测的 A6 传参推导，便于发现遗漏、误删和重复写入。
 function expectWrite(ctx, groupId, expected, removed = []) {
   const read = ctx.source.rules;
@@ -120,13 +137,13 @@ function expectWrite(ctx, groupId, expected, removed = []) {
       const other = read(ids.filter(id => id !== groupId));
       return ids.includes(groupId) ? [...structuredClone(snapshot), ...other] : other;
     };
-    return { bk_biz_id: ctx.bizId, assign_group_id: groupId, rules: snapshot.map(row => row.id), aborted_rules: removed };
+    return {
+      bk_biz_id: ctx.bizId,
+      assign_group_id: groupId,
+      rules: snapshot.map(row => row.id),
+      aborted_rules: removed,
+    };
   };
-}
-
-async function entryFor(ctx, id = 1) {
-  const row = ctx.rules.find(item => item.groupId === id);
-  return createEntry((await mergeRows(ctx, [row], [{ ...row, enabled: !row.enabled }]))[0]);
 }
 
 test('R2 round-trip preserves disabled ITSM, old AI, join order, empty strings and only submits writable fields', () => {
@@ -607,7 +624,10 @@ test('R3 取消标噪只恢复编辑中的动作，不覆盖其间的状态或�
   assert.deepEqual(payload.actions, []);
   assert.deepEqual(payload.user_groups, []);
   assert.deepEqual(payload.dispatch_config, {
-    noise: true, noise_scopes: ['dispatch', 'ai'], noise_remark: '', ai_analysis: null,
+    noise: true,
+    noise_scopes: ['dispatch', 'ai'],
+    noise_remark: '',
+    ai_analysis: null,
   });
   assert.equal(cloneRule(noise).noise.previous, undefined);
   noise.enabled = false;
@@ -1206,30 +1226,76 @@ test('R3 调试方向优先于旧阻断标志，区分未返回裁决、无阻�
   assert.deepEqual(resolveNoiseScopes({ noise: false, noise_scopes: ['ai'] }), ['ai']);
 });
 
+test('本地追加等待 300 毫秒，重复操作、切换结果和卸载均不会追加旧批次', ctx => {
+  const vue = trace('vue');
+  const { useResultLimit } = load(
+    'hooks/use-result-limit',
+    {
+      vue,
+      '@vueuse/core': trace('@vueuse/core'),
+    },
+    new Map()
+  );
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const scope = vue.effectScope();
+  ctx.after(() => scope.stop());
+  const [rows, rules] = scope.run(() => [useResultLimit(50), useResultLimit(10)]);
+
+  rows.loadMore();
+  ctx.mock.timers.tick(299);
+  assert.equal(rows.loading.value, true);
+  assert.equal(rows.limit.value, 50);
+  rows.loadMore();
+  ctx.mock.timers.tick(1);
+  assert.equal(rows.loading.value, false);
+  assert.equal(rows.limit.value, 100);
+
+  rules.loadMore();
+  rules.reset();
+  ctx.mock.timers.tick(300);
+  assert.equal(rules.loading.value, false);
+  assert.equal(rules.limit.value, 10);
+  rules.loadMore();
+  ctx.mock.timers.tick(300);
+  assert.equal(rules.limit.value, 20);
+
+  rules.loadMore();
+  scope.stop();
+  ctx.mock.timers.tick(300);
+  assert.equal(rules.loading.value, false);
+  assert.equal(rules.limit.value, 20);
+});
+
 test('调试明细分开显示样本来源、本行状态与告警裁决，缺字段不推算通知或阻断', async () => {
   const vue = trace('vue');
   const { renderToString } = trace('vue/server-renderer');
-  const ResultTable = load('components/result-table.tsx', {
-    vue,
-    'vue/jsx-runtime': trace('vue/jsx-runtime'),
-    'vue-i18n': { useI18n: () => ({ t }) },
-    'bkui-vue': {},
-    '@blueking/date-picker': {},
-    'monitor-common/utils/alarm-center-router': {},
-    '../store/governance': { useGovernanceStore: () => ({ teams: new Map([[10, '历史告警组']]) }) },
-    './rule-conditions': {},
-    '@/components/empty-status/empty-status': {},
-    '@blueking/tdesign-ui': {
-      PrimaryTable({ columns, data }) {
-        assert.equal(columns.find(col => col.colKey === 'time').sorter, false);
-        return columns.find(col => col.colKey === 'content').cell(null, { row: data[0] });
+  const ResultTable = load(
+    'components/result-table.tsx',
+    {
+      vue,
+      'vue/jsx-runtime': trace('vue/jsx-runtime'),
+      'vue-i18n': { useI18n: () => ({ t }) },
+      '@vueuse/core': trace('@vueuse/core'),
+      'bkui-vue': {},
+      '@blueking/date-picker': { dayjs: { unix: seconds => ({ tz: () => ({ format: () => String(seconds) }) }) } },
+      'monitor-common/utils/alarm-center-router': {},
+      '../store/governance': { useGovernanceStore: () => ({ teams: new Map([[10, '历史告警组']]) }) },
+      './result-load-more': {},
+      './rule-conditions': {},
+      '@/components/empty-status/empty-status': {},
+      '@blueking/tdesign-ui': {
+        PrimaryTable({ columns, data }) {
+          assert.equal(columns.find(col => col.colKey === 'time').sorter, !!data[0].history);
+          return columns.find(col => col.colKey === 'content').cell(null, { row: data[0] });
+        },
       },
     },
-  }, new Map()).default;
-  const { readSample } = load('transform');
-  const render = (raw, { history = false, effective = true, inactive = false } = {}) => {
+    new Map()
+  ).default;
+  const { readHistoryGroups, readSample } = load('transform');
+  const render = (raw, { effective = true, inactive = false } = {}) => {
     const sample = readSample({ id: '100', alert_name: 'A', action_types: [], ...raw }, inactive);
-    return renderToString(vue.h(ResultTable, { rows: [{ effective, sample }], history }));
+    return renderToString(vue.h(ResultTable, { rows: [{ effective, sample }] }));
   };
   const raw = {
     assign_mode: ['by_rule', 'only_notice'],
@@ -1246,10 +1312,16 @@ test('调试明细分开显示样本来源、本行状态与告警裁决，缺�
   };
   const html = await render(raw);
   for (const text of [
-    '样本通知来源 · 按规则分派, 策略默认通知', '指标 · 耗时, m2', '等级调整 · 预警 → 致命',
-    '本条规则 · 部分生效 AI 分析', '实际拦截 · 告警分派', '历史告警组配置 · 历史告警组',
-    '告警分析通知给 · a', '故障分析通知给 · i',
-  ]) assert.ok(html.includes(text), text);
+    '样本通知来源 · 按规则分派, 策略默认通知',
+    '指标 · 耗时, m2',
+    '等级调整 · 预警 → 致命',
+    '本条规则 · 部分生效 AI 分析',
+    '实际拦截 · 告警分派',
+    '历史告警组配置 · 历史告警组',
+    '告警分析通知给 · a',
+    '故障分析通知给 · i',
+  ])
+    assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /实际拦截 · 全部/);
   assert.match(await render({ dispatch_result: { noise: true } }), /实际拦截 · 全部/);
   assert.match(await render({ dispatch_result: { noise: false } }), /实际拦截 · 无/);
@@ -1259,7 +1331,48 @@ test('调试明细分开显示样本来源、本行状态与告警裁决，缺�
   assert.doesNotMatch(missing, /实际拦截|样本通知来源|等级调整/);
   assert.match(await render(raw, { effective: false }), /本条规则 · 部分生效 AI 分析/);
   assert.match(await render({}, { effective: false, inactive: true }), /本条规则 · 已被压制/);
-  assert.doesNotMatch(await render(raw, { history: true }), /样本通知来源|告警最终裁决/);
+  const [group] = readHistoryGroups([
+    {
+      group_id: 1,
+      group_name: '历史规则组',
+      priority: 3,
+      rules: [
+        {
+          id: 19,
+          assign_group_id: 1,
+          history_missing: true,
+          alerts: [],
+          suppressed_alerts: [],
+          unknown_alerts: [
+            {
+              id: '179660162000000002',
+              alert_name: 'A',
+              content: '历史告警',
+              time: 1796601610,
+              matched_at: 1796601611,
+              history_complete: false,
+              action_types: [],
+              suppressed_actions: { ai_analysis: 'noise_won' },
+              noise_scopes: [],
+              suppressed_noise_scopes: {},
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+  const rule = group.matches[0];
+  const history = await renderToString(
+    vue.h(ResultTable, {
+      rows: [{ history: true, rule, sample: rule.samples[0] }],
+      history: true,
+    })
+  );
+  assert.match(history, /命中时间 · 1796601611/);
+  assert.match(history, /部分历史配置不可用/);
+  assert.match(history, /生效情况未知/);
+  assert.match(history, /更高优先级的噪声已拦截该方向/);
+  assert.doesNotMatch(history, /样本通知来源|已被压制/);
 });
 
 test('rejects unverified receipt IDs, mismatched readback and changed business context', async () => {
@@ -1287,11 +1400,26 @@ test('rejects unverified receipt IDs, mismatched readback and changed business c
 });
 
 test('real adapter requests complete groups and keeps sample parameters out of R2 writes', async () => {
-  const { rules: [row], groups: [group] } = context();
+  const {
+    rules: [row],
+    groups: [group],
+  } = context();
   const rule = { ...writeRule(row), assign_group_id: group.id, bk_biz_id: group.bizId };
   const requests = [];
   let response = { data: [rule], result: true };
   let debugResponse = [];
+  let historyResponse = {
+    groups: [],
+    meta: {
+      start_time: 1,
+      end_time: 100,
+      returned_alert_count: 0,
+      scanned_alert_count: 0,
+      truncated: false,
+      history_complete: true,
+      partial_reasons: [],
+    },
+  };
   let settings;
   function record(method, result) {
     return async (data, options) => {
@@ -1302,6 +1430,7 @@ test('real adapter requests complete groups and keeps sample parameters out of R
   const { realSource } = load('services/real', {
     'monitor-api/modules/assign': {
       matchDebugV2: record('debug', () => debugResponse),
+      matchHistoryV2: record('history', () => historyResponse),
       batchUpdateV2: record('save', () => ({ rules: [rule.id] })),
     },
     'monitor-api/modules/iam': {
@@ -1315,7 +1444,6 @@ test('real adapter requests complete groups and keeps sample parameters out of R
   });
   const controller = new AbortController();
   const source = realSource(2, t, controller.signal);
-  assert.equal(source.history, undefined);
   assert.deepEqual(await source.permissions(), { view: true, manage: false, teams: false });
   assert.deepEqual(await source.rules([]), []);
   await source.rules([1, 3]);
@@ -1323,6 +1451,13 @@ test('real adapter requests complete groups and keeps sample parameters out of R
   assert.deepEqual(requests[1].data, { bk_biz_id: 2, assign_group_ids: '[1,3]' });
   assert.deepEqual(requests[2].data, { bk_biz_id: 2, assign_group_id: 1 });
   assert.equal(requests[2].options.needRes, true);
+  const historySignal = new AbortController();
+  assert.deepEqual(await source.history([1, 100], historySignal.signal), historyResponse);
+  assert.deepEqual(requests.at(-1).data, { bk_biz_id: 2, start_time: 1, end_time: 100, max_alert_count: 1000 });
+  historySignal.abort();
+  assert.equal(requests.at(-1).options.signal.aborted, true);
+  historyResponse = { groups: [] };
+  await assert.rejects(source.history([1, 100], new AbortController().signal), /历史命中结果不可用/);
   await assert.rejects(source.group(1), /设置不完整/);
   settings = { public_conditions: true, extra: { preserve_me: 'yes' } };
   const returned = await source.group(1);
@@ -1354,7 +1489,8 @@ test('real adapter requests complete groups and keeps sample parameters out of R
   assert.deepEqual(requests.at(-3).data, { ...preview, bk_biz_id: 2 });
   assert.deepEqual(requests.at(-2).data, { ...preview, ...writeDraft(draft) });
   assert.deepEqual(requests.at(-1).data, writeDraft(draft));
-  assert.ok(requests.every(req => req.options.signal === controller.signal && !req.options.needBiz));
+  assert.ok(requests.every(req => !req.options.needBiz));
+  assert.ok(requests.filter(req => req.method !== 'history').every(req => req.options.signal === controller.signal));
 
   const sample = {
     id: '9007199254740993',
@@ -1659,6 +1795,7 @@ async function workflowHarness({ routeName = 'alarm-governance-edit', ...options
       handleTransformToTimestamp: value => (typeof value[0] === 'number' ? value : time),
     },
     '@/i18n/dayjs': { getDefaultTimezone: () => 'Asia/Shanghai' },
+    '@/store/modules/authority': { useAuthorityStore: () => ({ getIntanceAuthDetail: () => {} }) },
     window: {
       __BK_WEWEB_DATA__: {
         registerBeforeLeave: callback => {
@@ -1861,7 +1998,9 @@ test('气泡确认后调试失败不写入，重试需再次确认，写入超�
     save(body);
     throw new Error('timeout');
   };
-  ctx.source.debug = async () => { throw new Error('预览失败'); };
+  ctx.source.debug = async () => {
+    throw new Error('预览失败');
+  };
   await flow.confirmRow('remove', rule);
   assert.equal(flow.entries.value[0].state, 'failed');
   assert.equal(flow.busy.value, false);
@@ -1875,7 +2014,10 @@ test('气泡确认后调试失败不写入，重试需再次确认，写入超�
   await flow.run('preview');
   assert.equal(writes, 1);
   assert.equal(flow.entries.value.length, 0);
-  assert.equal(store.data.rules.some(item => item.id === rule.id), false);
+  assert.equal(
+    store.data.rules.some(item => item.id === rule.id),
+    false
+  );
   assert.equal(events.messages.length, 1);
 });
 
@@ -1891,14 +2033,18 @@ test('R3 的双群联合错误定位到 AI 区域，顶层错误不冒充第一�
   assert.equal(top.form, '配置互斥 · 组冲突');
   assert.equal(top.rows.size, 0);
   await previewEntry(ctx, entry, time);
-  ctx.source.save = async () => { throw { status: 502, data: { rules } }; };
+  ctx.source.save = async () => {
+    throw { status: 502, data: { rules } };
+  };
   await commitEntry(ctx, entry);
   assert.equal(entry.state, 'uncertain');
   assert.equal(entry.fieldErrors, undefined);
 });
 
 test('错误详情优先展示，字段仍保留原始定位，网络异常不能误认为组名被拒', async () => {
-  const { change: { draft } } = await entryFor(context());
+  const {
+    change: { draft },
+  } = await entryFor(context());
   const rejection = {
     result: false,
     code: 400,
@@ -1918,7 +2064,9 @@ test('整组校验指向未编辑行或非批改字段，返回时在顶部保�
   const { ctx, flow, flush, unmount } = await workflowHarness();
   testContext.after(unmount);
   const [row, other] = ctx.rules;
-  ctx.source.debug = async () => { throw { data: { rules: [{}, { conditions: ['匹配条件已失效'] }] } }; };
+  ctx.source.debug = async () => {
+    throw { data: { rules: [{}, { conditions: ['匹配条件已失效'] }] } };
+  };
   flow.openEditor(row);
   flow.saveEditor({ ...row, enabled: false });
   await flush();
@@ -1926,7 +2074,9 @@ test('整组校验指向未编辑行或非批改字段，返回时在顶部保�
   assert.ok(flow.error.value.includes(`第 2 行，#${other.id} · 匹配条件已失效`));
   assert.equal(flow.fieldErrors.value.rows.has(row.key), false);
   flow.closePanels();
-  ctx.source.debug = async () => { throw { data: { rules: [{ user_groups: ['旧告警组无效'] }] } }; };
+  ctx.source.debug = async () => {
+    throw { data: { rules: [{ user_groups: ['旧告警组无效'] }] } };
+  };
   flow.openBatch('enabled', [row]);
   flow.saveBatch([row], [{ ...row, enabled: false }]);
   await flush();
@@ -1942,7 +2092,9 @@ test('写入成功后回读即使返回校验错误也不得判定为未写入',
   const save = expectWrite(ctx, 1, entry.change.draft.rules);
   ctx.source.save = async body => {
     const receipt = await save(body);
-    ctx.source.rules = async () => { throw { status: 400, data: { user_groups: ['查询失败'] } }; };
+    ctx.source.rules = async () => {
+      throw { status: 400, data: { user_groups: ['查询失败'] } };
+    };
     return receipt;
   };
   await commitEntry(ctx, entry);
@@ -1965,7 +2117,9 @@ test('建组后保存校验失败回到同一份草稿，纠正后沿用已分�
     return created;
   };
   ctx.source.group = () => created;
-  ctx.source.save = async () => { throw { status: 400, data: { dispatch_config: ['请检查配置'] } }; };
+  ctx.source.save = async () => {
+    throw { status: 400, data: { dispatch_config: ['请检查配置'] } };
+  };
   editor.submit(false);
   await flush();
   await flow.run('commit');
@@ -1989,8 +2143,9 @@ test('建组后保存校验失败回到同一份草稿，纠正后沿用已分�
 function expectDisabled(ctx, selected) {
   return body => {
     const id = body.assign_group_id;
-    const expected = ctx.rules.filter(row => row.groupId === id)
-      .map(row => selected.includes(row) ? { ...row, enabled: false } : row);
+    const expected = ctx.rules
+      .filter(row => row.groupId === id)
+      .map(row => (selected.includes(row) ? { ...row, enabled: false } : row));
     return expectWrite(ctx, id, expected)(body);
   };
 }
@@ -2007,10 +2162,16 @@ test('跨组批改一组校验被拒后继续编辑，只重提未成功组', as
     return save(body);
   };
   flow.openBatch('enabled', rows);
-  flow.saveBatch(rows, rows.map(row => ({ ...row, enabled: false })));
+  flow.saveBatch(
+    rows,
+    rows.map(row => ({ ...row, enabled: false }))
+  );
   await flush();
   await flow.run('commit');
-  assert.deepEqual(flow.entries.value.map(item => item.state), ['confirmed', 'failed']);
+  assert.deepEqual(
+    flow.entries.value.map(item => item.state),
+    ['confirmed', 'failed']
+  );
   await flow.dismissSummary();
   assert.deepEqual(flow.batch.value.rows, [rows[1]]);
   assert.equal(flow.fieldErrors.value.rows.get(rows[1].key).enabled, '该规则暂时锁定');
@@ -2092,9 +2253,13 @@ test('调试及历史的时间输入错误不触发请求，不清空上次有�
   ctx.after(unmount);
   let calls = 0;
   const initial = await store.source.debug(time);
-  store.source.debug = store.source.history = async () => {
+  store.source.debug = async () => {
     calls++;
     return [];
+  };
+  store.source.history = async () => {
+    calls++;
+    return { groups: [], meta: { history_complete: true } };
   };
   for (const history of [true, false]) {
     const result = useResults({ history, initial });
@@ -2122,17 +2287,26 @@ test('debug controller focuses the current group, isolates history and ignores s
   editor.submit(true);
   assert.equal(flow.entries.value.length, 0);
   const request = flow.results.value;
-  const initial = readMatches([{
-    group_id: 2, group_name: request.draft.group.name, priority: 2, alerts_count: 0,
-    rules: [{ ...writeRule(request.draft.rules[0]), alerts: [] }],
-  }], request.draft);
+  const initial = readMatches(
+    [
+      {
+        group_id: 2,
+        group_name: request.draft.group.name,
+        priority: 2,
+        alerts_count: 0,
+        rules: [{ ...writeRule(request.draft.rules[0]), alerts: [] }],
+      },
+    ],
+    request.draft
+  );
   const debug = useResults({ ...request, initial });
-  const history = useResults({ history: true });
+  ctx.source.history = async () => ({ groups: [], meta: { history_complete: true } });
+  const history = useResults({ history: true, range: [1, 100] });
   await flush();
   assert.equal(debug.aggregate.value, true);
   assert.equal(history.aggregate.value, false);
   assert.equal(debug.panels.value[debug.expanded.value[0]].name, 'Draft group');
-  assert.equal(history.unsupported, true);
+  assert.equal(history.completeEmpty.value, true);
   history.search.value = 'Draft group';
   assert.equal(history.rows.value.length, 0);
   assert.equal(debug.search.value, '');
@@ -2175,7 +2349,10 @@ async function verifyStore(environment) {
         requests.push({ id, signal });
         assert.deepEqual(action_ids, ['view_rule_v2', 'manage_rule_v2', 'view_notify_team_v2']);
         const reply = action_ids.map(action_id => ({ action_id, is_allowed: id !== 32 }));
-        if (id === 31) return new Promise(resolve => { release = () => resolve(reply); });
+        if (id === 31)
+          return new Promise(resolve => {
+            release = () => resolve(reply);
+          });
         return reply;
       },
     },
@@ -2205,7 +2382,7 @@ async function verifyStore(environment) {
   await store.start(33, t, false);
   assert.equal(store.error, 'offline');
   assert.equal(store.data.groups.length, 0);
-  assert.equal(store.source.history, undefined);
+  assert.equal(typeof store.source.history, 'function');
   await store.start(34, t, true);
   assert.equal(store.access.view, true);
   assert.equal(store.access.manage, false);

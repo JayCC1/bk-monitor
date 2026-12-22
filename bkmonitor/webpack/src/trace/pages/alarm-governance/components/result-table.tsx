@@ -28,30 +28,37 @@ import { type PropType, computed, defineComponent, shallowRef, watch } from 'vue
 
 import { dayjs } from '@blueking/date-picker';
 import { type TableProps, type TableSort, PrimaryTable } from '@blueking/tdesign-ui';
-import { Button } from 'bkui-vue';
 import { getAlarmCenterDetailUrl } from 'monitor-common/utils/alarm-center-router';
 import { useI18n } from 'vue-i18n';
 
 import { useGovernanceStore } from '../store/governance';
-import { reasonKeys, resolveNoiseScopes } from '../utils/matches';
+import { compareHistoryAlerts, hasHistoryAttributes, reasonKeys, resolveNoiseScopes } from '../utils/matches';
 import { modeNames, severityNames } from '../utils/rules';
+import ResultLoadMore from './result-load-more';
 import RuleConditions from './rule-conditions';
 import EmptyStatus from '@/components/empty-status/empty-status';
 
-import type { MatchRow } from '../typings';
+import type { HistoryRow, ResultRow } from '../typings';
 
 import './result-table.scss';
 
 /** 动作键与展示文案的映射，文案值会传入 t 作为国际化键 */
 const actionLabels = { notice: '告警通知', itsm: '流程套餐', ai_analysis: 'AI 分析', noise: '标记为噪声' };
 const assignModeLabels = { by_rule: '按规则分派', only_notice: '策略默认通知' };
+const pageSize = 50;
+const notificationSourceLabels = {
+  dispatch: '分派接管',
+  none: '未选中',
+  strategy: '策略默认通知',
+  suppressed: '降噪拦截',
+};
 
 export default defineComponent({
   name: 'GovernanceResultTable',
   props: {
     /** 命中结果行，必传 */
-    rows: { type: Array as PropType<MatchRow[]>, required: true },
-    /** 是否为历史命中视图；历史视图隐藏生效状态与裁决明细并追加匹配规则列 */
+    rows: { type: Array as PropType<ResultRow[]>, required: true },
+    /** 历史视图追加匹配规则列。 */
     history: Boolean,
     /** 是否为平铺视图（不按规则组聚合）；平铺时追加匹配规则组列 */
     flat: Boolean,
@@ -64,7 +71,7 @@ export default defineComponent({
     /** 告警治理状态仓库，用于查询告警组与流程名称及告警详情跳转 */
     const store = useGovernanceStore();
     /** 当前展示的条数上限，初始 50；加载更多时递增，数据变化后重置 */
-    const limit = shallowRef(50);
+    const limit = shallowRef(pageSize);
     /** 当前表格排序状态 */
     const sort = shallowRef<TableSort>();
     // 部分调试样本不带时间。全部缺失时禁用时间排序，混合数据无论升降序都把缺失项放在末尾。
@@ -79,15 +86,18 @@ export default defineComponent({
         if (value.sortBy === 'time') {
           if (a.sample.time == null || b.sample.time == null)
             return Number(a.sample.time == null) - Number(b.sample.time == null);
+          if ('history' in a && 'history' in b) return compareHistoryAlerts(a.sample, b.sample) * factor;
           return (a.sample.time - b.sample.time) * factor;
         }
-        return (a.priority - b.priority || a.groupName.localeCompare(b.groupName)) * factor;
+        if ((a.priority == null) !== (b.priority == null))
+          return Number(a.priority == null) - Number(b.priority == null);
+        return ((a.priority ?? 0) - (b.priority ?? 0) || a.groupName.localeCompare(b.groupName)) * factor;
       });
     });
     watch(
       () => props.rows,
       () => {
-        limit.value = 50;
+        limit.value = pageSize;
       }
     );
     return { t, store, sort, sorted, limit, hasTimes };
@@ -100,15 +110,60 @@ export default defineComponent({
      * @returns {string} 以 ', ' 连接的名称，未匹配时回退为原始标识
      */
     const team = (ids: number[]) => ids.map(id => store.teams.get(id) ?? id).join(', ');
-    const level = (id: number) => severityNames[id] ? t(severityNames[id]) : String(id);
+    const level = (id: number) => (severityNames[id] ? t(severityNames[id]) : String(id));
+    const formatTime = (time: number) => dayjs.unix(time).tz(this.timezone).format('YYYY-MM-DD HH:mm:ss');
+    const directions = (scopes: ResultRow['sample']['noiseScopes']) =>
+      scopes.map(scope => t(modeNames[scope] ?? scope)).join(', ');
+    const renderHistoryDetails = ({ sample, rule }: HistoryRow) => {
+      const notification = sample.evaluation?.notification;
+      const attributes = sample.attributesSelected;
+      const attributeStatus = attributes == null ? '未知' : attributes ? '已入选' : '未入选';
+      const source = notification?.source;
+      return (
+        <>
+          <p>
+            {t('命中时间')} · {sample.matchedAt == null ? t('未知') : formatTime(sample.matchedAt)}
+          </p>
+          {(!rule.snapshot || !sample.complete) && (
+            <p class='ag-result-suppression-reason'>
+              {t(rule.snapshot ? '部分告警缺少完整的历史裁决' : '部分历史配置不可用')}
+            </p>
+          )}
+          {(attributes != null || hasHistoryAttributes(rule)) && (
+            <p>
+              {t('属性裁决')} · {t(attributeStatus)}
+            </p>
+          )}
+          <p>
+            {t('普通通知来源')} · {source ? t(notificationSourceLabels[source] ?? source) : t('未知')}
+          </p>
+          {notification?.user_groups && (
+            <p>
+              {t('通知组')} · {team(notification.user_groups) || t('无')}
+            </p>
+          )}
+          {notification?.follow_groups && (
+            <p>
+              {t('关注组')} · {team(notification.follow_groups) || t('无')}
+            </p>
+          )}
+          {Object.entries(sample.itsmActions ?? {}).map(([id, groups]) => (
+            <p key={id}>
+              {t('流程套餐')} · {store.processes.get(Number(id)) ?? id} · {team(groups) || t('无')}
+            </p>
+          ))}
+        </>
+      );
+    };
     /**
      * 渲染告警内容单元格的可展开裁决明细
-     * @description 汇总压制与降噪原因判定生效状态；非历史视图展开后额外展示压制原因、本条规则动作与最终裁决
-     * @param {MatchRow} row - 命中结果行
+     * @description 历史和调试共用告警内容展开区，按各自的裁决证据展示明细。
+     * @param {ResultRow} row - 命中结果行
      * @returns {VNode} 详情折叠节点
      */
-    const renderOutcome = (row: MatchRow) => {
+    const renderOutcome = (row: ResultRow) => {
       const { sample } = row;
+      const historical = 'history' in row ? row : undefined;
       // 同一告警的最终裁决由多条规则共同产生，只用本行的生效状态和压制原因判断是否部分生效。
       const reasons = [
         ...Object.entries(sample.suppressed).map(([key, code]) => [t(actionLabels[key] ?? key), code]),
@@ -121,13 +176,20 @@ export default defineComponent({
       const ai = result?.ai_analysis;
       const scopes = resolveNoiseScopes(result);
       // 只改属性或兼容旧配置的行也会进入 alerts，不能从空动作推断已接管普通通知。
-      const matched = sample.actions.length || sample.noiseScopes.length ? t('生效') : t('已命中，未返回生效动作');
+      const hasSelectedAction =
+        sample.actions.length || sample.noiseScopes.length || historical?.sample.attributesSelected === true;
       // 当前分类没有生效动作时，整条规则仍可在另一方向生效。只有 suppressed_alerts 表示完全被压制。
-      const status = sample.inactive ? t('已被压制') : reasons.length ? t('部分生效') : matched;
+      const inactive = 'inactive' in sample ? sample.inactive : sample.state === 'suppressed';
+      let status = hasSelectedAction ? t('生效') : t('已命中，未返回生效动作');
+      if (historical?.sample.state === 'unknown') status = t('生效情况未知');
+      else if (inactive) status = t('已被压制');
+      else if (reasons.length) status = t('部分生效');
       return (
         <details class='ag-outcome'>
           <summary>
-            {!this.history && (sample.inactive || !!reasons.length) && <span class='ag-suppressed'>{status}</span>}
+            {'inactive' in sample && (sample.inactive || !!reasons.length) && (
+              <span class='ag-suppressed'>{status}</span>
+            )}
             <span
               class='ag-result-content-preview'
               v-overflow-tips={{ theme: 'dark text-wrap', allowHTML: false }}
@@ -137,12 +199,15 @@ export default defineComponent({
           </summary>
           <div class='ag-outcome-detail'>
             {sample.content && <p>{sample.content}</p>}
-            {!this.history && (
+            {historical && renderHistoryDetails(historical)}
+            {'inactive' in sample && (
               <>
                 {!!sample.assignMode.length && (
                   <p>
                     {t('样本通知来源')} ·{' '}
-                    {sample.assignMode.map(mode => assignModeLabels[mode] ? t(assignModeLabels[mode]) : mode).join(', ')}
+                    {sample.assignMode
+                      .map(mode => (assignModeLabels[mode] ? t(assignModeLabels[mode]) : mode))
+                      .join(', ')}
                   </p>
                 )}
                 {!!sample.metrics.length && (
@@ -150,56 +215,55 @@ export default defineComponent({
                     {t('指标')} · {sample.metrics.map(metric => metric.name || metric.id).join(', ')}
                   </p>
                 )}
-                {sample.originSeverity != null && sample.severity != null && sample.originSeverity !== sample.severity && (
-                  <p>
-                    {t('等级调整')} · {level(sample.originSeverity)} → {level(sample.severity)}
-                  </p>
-                )}
-                <p>
-                  {t('本条规则')} · {status} {sample.actions.map(key => t(actionLabels[key] ?? key)).join(', ')}
-                </p>
-                {!!sample.noiseScopes.length && (
-                  <p>
-                    {t('实际拦截')} · {sample.noiseScopes.map(scope => t(modeNames[scope] ?? scope)).join(', ')}
-                  </p>
-                )}
-                {reasons.map(([name, code], i) => (
-                  <p
-                    key={i}
-                    class='ag-result-suppression-reason'
-                  >
-                    {name} · {reasonKeys[code] ? t(reasonKeys[code]) : code}
-                  </p>
-                ))}
-                <b>{t('告警最终裁决')}</b>
-                {scopes !== undefined ? (
-                  <>
+                {sample.originSeverity != null &&
+                  sample.severity != null &&
+                  sample.originSeverity !== sample.severity && (
                     <p>
-                      {t('实际拦截')} ·{' '}
-                      {scopes === 'all'
-                        ? t('全部')
-                        : scopes.map(scope => t(modeNames[scope] ?? scope)).join(', ') || t('无')}
+                      {t('等级调整')} · {level(sample.originSeverity)} → {level(sample.severity)}
                     </p>
-                    {ai?.alert_chat_ids && (
-                      <p>
-                        {t('告警分析通知给')} · {ai.alert_chat_ids.join(', ') || '--'}
-                      </p>
-                    )}
-                    {ai?.incident_chat_ids && (
-                      <p>
-                        {t('故障分析通知给')} · {ai.incident_chat_ids.join(', ') || '--'}
-                      </p>
-                    )}
-                    {ai?.user_groups && (
-                      <p>
-                        {t('历史告警组配置')} · {team(ai.user_groups) || '--'}
-                      </p>
-                    )}
-                  </>
-                ) : (
-                  <p>{t('暂无裁决信息')}</p>
+                  )}
+              </>
+            )}
+            <p>
+              {t('本条规则')} · {status} {sample.actions.map(key => t(actionLabels[key] ?? key)).join(', ')}
+            </p>
+            {!!sample.noiseScopes.length && (
+              <p>
+                {t('实际拦截')} · {directions(sample.noiseScopes)}
+              </p>
+            )}
+            {reasons.map(([name, code], i) => (
+              <p
+                key={i}
+                class='ag-result-suppression-reason'
+              >
+                {name} · {reasonKeys[code] ? t(reasonKeys[code]) : code}
+              </p>
+            ))}
+            <b>{t('告警最终裁决')}</b>
+            {scopes !== undefined ? (
+              <>
+                <p>
+                  {t('实际拦截')} · {scopes === 'all' ? t('全部') : directions(scopes) || t('无')}
+                </p>
+                {ai?.alert_chat_ids && (
+                  <p>
+                    {t('告警分析通知给')} · {ai.alert_chat_ids.join(', ') || '--'}
+                  </p>
+                )}
+                {ai?.incident_chat_ids && (
+                  <p>
+                    {t('故障分析通知给')} · {ai.incident_chat_ids.join(', ') || '--'}
+                  </p>
+                )}
+                {ai?.user_groups && (
+                  <p>
+                    {t('历史告警组配置')} · {team(ai.user_groups) || '--'}
+                  </p>
                 )}
               </>
+            ) : (
+              <p>{t('暂无裁决信息')}</p>
             )}
           </div>
         </details>
@@ -210,7 +274,7 @@ export default defineComponent({
       {
         colKey: 'name',
         title: t('告警名称'),
-        width: '24%',
+        width: this.history ? '17%' : '24%',
         minWidth: 180,
         cell: (_, { row }) => (
           <a
@@ -227,21 +291,20 @@ export default defineComponent({
       {
         colKey: 'time',
         title: t('告警时间'),
-        width: 156,
+        width: this.history ? 144 : 156,
         sorter: this.hasTimes,
-        cell: (_, { row }) =>
-          Number.isFinite(row.sample.time)
-            ? dayjs.unix(row.sample.time).tz(this.timezone).format('YYYY-MM-DD HH:mm:ss')
-            : '--',
+        cell: (_, { row }) => (
+          <span class='ag-result-time'>{Number.isFinite(row.sample.time) ? formatTime(row.sample.time) : '--'}</span>
+        ),
       },
-      { colKey: 'content', title: t('告警内容'), minWidth: 200, cell: (_, { row }) => renderOutcome(row as MatchRow) },
+      { colKey: 'content', title: t('告警内容'), minWidth: 200, cell: (_, { row }) => renderOutcome(row as ResultRow) },
     ];
     if (this.flat)
       columns.push({
         colKey: 'groupName',
         title: t('匹配规则组'),
         sorter: true,
-        width: 145,
+        width: this.history ? 135 : 145,
         cell: (_, { row }) => (
           <span
             class='ag-result-group-name'
@@ -255,12 +318,19 @@ export default defineComponent({
       columns.push({
         colKey: 'match',
         title: t('匹配规则'),
-        width: '28%',
+        width: 326,
         minWidth: 230,
-        cell: (_, { row }) => <RuleConditions value={row.rule.conditions} />,
+        cell: (_, { row }) =>
+          row.rule.conditions ? (
+            <RuleConditions value={row.rule.conditions} />
+          ) : (
+            <span>
+              {t('规则 ID')} · {row.rule.id}
+            </span>
+          ),
       });
     return (
-      <div class='ag-result-table'>
+      <div class={['ag-result-table', { 'is-history': this.history }]}>
         <PrimaryTable
           v-slots={{
             empty: () => (
@@ -279,16 +349,13 @@ export default defineComponent({
             this.sort = value;
           }}
         />
-        {this.rows.length > this.limit && (
-          <Button
-            theme='primary'
-            text
-            onClick={() => {
-              this.limit += 50;
+        {this.rows.length > pageSize && (
+          <ResultLoadMore
+            hasMore={this.rows.length > this.limit}
+            onLoad={() => {
+              this.limit += pageSize;
             }}
-          >
-            {t('加载更多')}
-          </Button>
+          />
         )}
       </div>
     );

@@ -25,7 +25,18 @@
  */
 import { matchesRule } from './rules';
 
-import type { ActionType, MatchGroup, MatchRow, Mode, NoiseScope, Rule, Sample } from '../typings';
+import type {
+  ActionType,
+  HistoryGroup,
+  HistoryRow,
+  MatchGroup,
+  MatchRow,
+  Mode,
+  NoiseScope,
+  ResultRow,
+  Rule,
+  Sample,
+} from '../typings';
 
 /** 各处理方式对应的动作类型，用于判定行的生效与压制 */
 const actionTypes: Record<Mode, ActionType[]> = {
@@ -56,8 +67,77 @@ export function resolveNoiseScopes(result: Sample['result']): NoiseScope[] | 'al
  * @param {MatchRow[]} rows - 结果行集合
  * @returns {number} 受影响的告警数
  */
-export function countAlerts(rows: MatchRow[]) {
+export function countAlerts(rows: ResultRow[]) {
   return new Set(rows.filter(row => row.effective).map(row => row.sample.id)).size;
+}
+
+const reservedHistoryTags = new Set(['is_noise', 'is_dispatch_suppressed', 'is_ai_suppressed']);
+
+export function hasHistoryAttributes({ snapshot }: HistoryGroup['matches'][number]) {
+  return !!snapshot?.alert_severity || !!snapshot?.additional_tags?.some(tag => !reservedHistoryTags.has(tag.key));
+}
+
+/** 以告警时间和字符串 ID 合并排序，避免将长告警 ID 转成数值。 */
+export function compareHistoryAlerts(a: HistoryRow['sample'], b: HistoryRow['sample']) {
+  return a.time - b.time || (a.id === b.id ? 0 : a.id < b.id ? -1 : 1);
+}
+
+/** 读历史裁决并派生页签。规则配置只用于识别缺少裁决结果的属性配置。 */
+export function selectHistoryRows(groups: HistoryGroup[], search: string, labels: Parameters<typeof matchesRule>[3]) {
+  const rows: Record<Mode, HistoryRow[]> = { dispatch: [], ai: [], noise: [] };
+  const tabs = Object.keys(rows) as Mode[];
+  const keyword = search.trim().toLowerCase();
+  const contains = (value?: number | string) => String(value ?? '').toLowerCase().includes(keyword);
+  let unclassified = false;
+
+  groups.forEach((group, groupIndex) => {
+    const groupMatchesSearch = contains(group.name) || contains(group.id);
+    group.matches.forEach((rule, ruleIndex) => {
+      const ruleMatchesSearch =
+        groupMatchesSearch ||
+        contains(rule.id) ||
+        rule.conditions?.some(
+          item =>
+            contains(item.field) ||
+            contains(item.method) ||
+            contains(labels?.fieldMap.get(item.field)?.alias) ||
+            item.values.some(value => contains(value) || contains(labels?.valueNames.get(item.field)?.get(value)))
+        );
+      const hasAttributes = hasHistoryAttributes(rule);
+      rule.samples.forEach((sample, sampleIndex) => {
+        let classified = false;
+        const searchHit = ruleMatchesSearch || contains(sample.name);
+        for (const tab of tabs) {
+          const types = actionTypes[tab];
+          const selected = types.some(type => sample.actions.includes(type)) ||
+            (tab === 'dispatch' && sample.attributesSelected === true) ||
+            (tab === 'noise' && !!sample.noiseScopes.length);
+          const suppressed = types.some(type => !!sample.suppressed[type]) ||
+            (tab === 'noise' && !!Object.keys(sample.blockedScopes).length);
+          const unresolvedAttributes =
+            tab === 'dispatch' && (sample.attributesSelected === false ||
+              (sample.attributesSelected === undefined && hasAttributes));
+          if (!selected && !suppressed && !unresolvedAttributes) continue;
+          classified = true;
+          if (searchHit) {
+            rows[tab].push({
+              history: true,
+              key: [group.id, groupIndex, rule.id, ruleIndex, sample.id, sampleIndex].join('/'),
+              groupId: group.id,
+              groupName: group.name,
+              priority: group.priority,
+              rule,
+              sample,
+              effective: selected && sample.state === 'effective',
+            });
+          }
+        }
+        if (!classified) unclassified = true;
+      });
+    });
+  });
+  for (const tab of tabs) rows[tab].sort((a, b) => compareHistoryAlerts(b.sample, a.sample));
+  return { rows, unclassified };
 }
 
 /**

@@ -4,6 +4,30 @@
 .ag-result-table {
   @include table.table-appearance;
 
+  > .ag-result-load-more {
+    position: sticky;
+    inset-inline-start: 0;
+  }
+
+  &.is-history {
+    .t-table td {
+      padding-block: 8px;
+      vertical-align: middle;
+
+      &:last-child {
+        padding-inline-end: 4px;
+      }
+    }
+
+    .ag-result-time {
+      white-space: nowrap;
+    }
+
+    .ag-conditions .retrieval-filter__kv-tag-component-wrap {
+      padding-inline: 6px;
+    }
+  }
+
   .ag-alert-name {
     @include severity.severity-colors;
 

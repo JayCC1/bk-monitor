@@ -23,7 +23,7 @@
  * CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
  * IN THE SOFTWARE.
  */
-import { batchUpdateV2, matchDebugV2 } from 'monitor-api/modules/assign';
+import { batchUpdateV2, matchDebugV2, matchHistoryV2 } from 'monitor-api/modules/assign';
 import { checkAllowedByActionIds } from 'monitor-api/modules/iam';
 import {
   createAssignGroup,
@@ -36,10 +36,20 @@ import {
   retrieveAssignGroup,
 } from 'monitor-api/modules/model';
 
-import { readGroup, readMatches, readRule, writeDraft } from '../transform';
+import { readGroup, readHistoryGroups, readMatches, readRule, writeDraft } from '../transform';
 import { useMatchRuleFields } from '@/hooks/use-match-rule-fields';
 
-import type { DebugAlertDTO, DebugGroupDTO, GovernanceSource, GroupDTO, SavedRuleDTO, Translate } from '../typings';
+import type {
+  DebugAlertDTO,
+  DebugGroupDTO,
+  GovernanceSource,
+  GroupDTO,
+  HistoryAlertDTO,
+  HistoryGroupDTO,
+  HistoryResultDTO,
+  SavedRuleDTO,
+  Translate,
+} from '../typings';
 
 /**
  * 构造真实接口数据源
@@ -235,6 +245,28 @@ export function realSource(bizId: number, t: Translate, signal: AbortSignal): Go
       if (!Array.isArray(groups) || !groups.every(validDebugGroup)) throw new Error(t('调试结果不可用'));
       return readMatches(groups, draft);
     },
+    async history([start, end], requestSignal) {
+      const result: HistoryResultDTO = await matchHistoryV2(
+        { ...context, start_time: start, end_time: end, max_alert_count: 1000 },
+        { ...options, signal: AbortSignal.any([signal, requestSignal]) }
+      );
+      const meta = result?.meta;
+      if (
+        !Array.isArray(result?.groups) ||
+        !result.groups.every(validHistoryGroup) ||
+        meta?.start_time !== start ||
+        meta?.end_time !== end ||
+        !Number.isSafeInteger(meta.returned_alert_count) ||
+        !Number.isSafeInteger(meta.scanned_alert_count) ||
+        typeof meta.history_complete !== 'boolean' ||
+        typeof meta.truncated !== 'boolean' ||
+        !Array.isArray(meta.partial_reasons) ||
+        !meta.partial_reasons.every(reason => typeof reason === 'string')
+      ) {
+        throw new Error(t('历史命中结果不可用'));
+      }
+      return { groups: readHistoryGroups(result.groups), meta };
+    },
     /** 提交由 writeDraft 生成的整组载荷，回读核验由调用方负责 */
     save: body => batchUpdateV2(body, options),
   };
@@ -257,6 +289,46 @@ function validDebugGroup(group: DebugGroupDTO) {
         (rule.suppressed_alerts === undefined ||
           (Array.isArray(rule.suppressed_alerts) && rule.suppressed_alerts.every(validSample)))
     )
+  );
+}
+
+function validHistoryGroup(group: HistoryGroupDTO) {
+  return (
+    Number.isSafeInteger(group?.group_id) &&
+    (group.group_name === null || typeof group.group_name === 'string') &&
+    (group.priority === null || Number.isSafeInteger(group.priority)) &&
+    Array.isArray(group.rules) &&
+    group.rules.every(
+      rule =>
+        Number.isSafeInteger(rule?.id) &&
+        rule.assign_group_id === group.group_id &&
+        (rule.conditions == null ||
+          (Array.isArray(rule.conditions) &&
+            rule.conditions.every(
+              condition => typeof condition?.field === 'string' && Array.isArray(condition.value)
+            ))) &&
+        [rule.alerts, rule.suppressed_alerts, rule.unknown_alerts].every(
+          rows => Array.isArray(rows) && rows.every(validHistorySample)
+        )
+    )
+  );
+}
+
+function validHistorySample(sample: HistoryAlertDTO) {
+  return (
+    typeof sample?.id === 'string' &&
+    typeof sample.alert_name === 'string' &&
+    typeof sample.content === 'string' &&
+    Number.isSafeInteger(sample.time) &&
+    typeof sample.history_complete === 'boolean' &&
+    Array.isArray(sample.action_types) &&
+    Array.isArray(sample.noise_scopes) &&
+    !!sample.suppressed_actions &&
+    typeof sample.suppressed_actions === 'object' &&
+    !Array.isArray(sample.suppressed_actions) &&
+    !!sample.suppressed_noise_scopes &&
+    typeof sample.suppressed_noise_scopes === 'object' &&
+    !Array.isArray(sample.suppressed_noise_scopes)
   );
 }
 

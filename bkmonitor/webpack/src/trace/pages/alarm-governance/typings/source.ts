@@ -24,6 +24,7 @@
  * IN THE SOFTWARE.
  */
 import type { SaveDraftDTO, SaveResultDTO } from './api';
+import type { HistoryResult } from './matches';
 import type { GroupData, Lookups, MatchGroup, Rule, RuleGroup, TimeWindow } from './models';
 import type { useMatchRuleFields } from '@/hooks/use-match-rule-fields';
 
@@ -60,8 +61,8 @@ export interface GovernanceSource {
   group: (id: number) => Promise<RuleGroup>;
   /** 查询规则组列表 */
   groups: () => Promise<RuleGroup[]>;
-  /** 查询历史命中结果，未实现时历史入口不可用 */
-  history?: (range: TimeWindow) => Promise<MatchGroup[]>;
+  /** 查询指定业务在该窗口内的建档快照和结果完整性。 */
+  history: (range: TimeWindow, signal: AbortSignal) => Promise<HistoryResult>;
   /** 查询下拉候选数据 */
   lookups: (teams: boolean) => Promise<Lookups>;
   /** 查询当前空间的权限集合 */

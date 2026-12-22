@@ -23,15 +23,17 @@
  * CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
  * IN THE SOFTWARE.
  */
-import { type PropType, defineComponent, shallowRef, watch } from 'vue';
+import { type PropType, defineComponent, watch } from 'vue';
 
 import { Button, Checkbox, Collapse, Sideslider, Tab } from 'bkui-vue';
 import { useI18n } from 'vue-i18n';
 
+import { useResultLimit } from '../hooks/use-result-limit';
 import { useResults } from '../hooks/use-results';
 import { modeNames, modes } from '../utils/rules';
 import ActionSummary, { modeIcons } from './action-summary';
 import PriorityBadge from './priority-badge';
+import ResultLoadMore from './result-load-more';
 import ResultTable from './result-table';
 import SearchInput from './search-input';
 import ValidationField from './validation-field';
@@ -42,6 +44,19 @@ import { TraceCellSkeleton } from '@/pages/trace-explore/components/trace-explor
 import type { DraftErrors, Mode, ResultGroup, ResultRequest } from '../typings';
 
 import './results-drawer.scss';
+
+/** 聚合视图中每个分组的初始规则数和每批追加量。 */
+const rulesPerPage = 10;
+
+const partialReasonLabels = {
+  scan_limit: '仅检索了最近 1000 条告警，请缩小时间范围',
+  alert_limit: '仅展示最近 {count} 条命中告警',
+  old_snapshot_missing: '部分历史配置不可用',
+  snapshot_incomplete: '部分告警缺少完整的历史裁决',
+  evaluation_failed: '部分告警的建档评估失败',
+  search_partial: '历史检索未完成，结果可能不完整',
+  index_retention: '部分时间早于索引保留范围，结果可能不完整',
+};
 
 export default defineComponent({
   name: 'GovernanceResultsDrawer',
@@ -58,18 +73,37 @@ export default defineComponent({
     const { t } = useI18n();
     /** 结果查询的状态引用、派生数据与查询方法 */
     const results = useResults(props.request);
-    // 手风琴一次只渲染当前组的规则。切组时重置条数，避免沿用上一组已展开的大量明细。
-    /** 当前展开分组内展示的规则条数上限，初始 10；加载更多时递增，切组后重置 */
-    const ruleLimit = shallowRef(10);
-    watch(results.expanded, () => {
-      ruleLimit.value = 10;
-    });
-    return { t, ...results, ruleLimit };
+    /** 当前展开分组的规则数上限与本地追加状态。 */
+    const {
+      limit: ruleLimit,
+      loading: loadingMoreRules,
+      loadMore: loadMoreRules,
+      reset,
+    } = useResultLimit(rulesPerPage);
+    watch(results.expanded, reset);
+    return { t, ...results, ruleLimit, loadingMoreRules, loadMoreRules };
   },
   render() {
-    const { t, request, unsupported, search, panels, rows } = this;
+    const { t, request, historyFailure, historyMeta, search, panels, rows } = this;
     /** 抽屉标题：历史命中或全局调试，由 request.history 决定 */
     const title = request.history ? t('历史命中') : t('全局调试');
+    const partialReasons = this.timeError ? [] : (historyMeta?.partial_reasons ?? []);
+    const historyNotices = new Set(
+      partialReasons.map(reason =>
+        t(partialReasonLabels[reason] ?? '历史查询结果不完整', {
+          count: historyMeta.returned_alert_count,
+        })
+      )
+    );
+    if (
+      !this.timeError &&
+      historyMeta &&
+      (!historyMeta.history_complete || historyMeta.truncated) &&
+      !historyNotices.size
+    ) {
+      historyNotices.add(t('历史查询结果不完整'));
+    }
+    if (!this.timeError && this.unclassifiedHistory) historyNotices.add(t('部分历史记录缺少可用于归类的信息'));
     /**
      * 渲染折叠面板标题
      * @description 展示分组名、规则数、优先级与命中告警数
@@ -123,16 +157,12 @@ export default defineComponent({
               />
             </div>
           ))}
-          {group.rules.length > this.ruleLimit && (
-            <Button
-              theme='primary'
-              text
-              onClick={() => {
-                this.ruleLimit += 10;
-              }}
-            >
-              {t('加载更多')}
-            </Button>
+          {group.rules.length > rulesPerPage && (
+            <ResultLoadMore
+              hasMore={group.rules.length > this.ruleLimit}
+              loading={this.loadingMoreRules}
+              onLoad={this.loadMoreRules}
+            />
           )}
         </div>
       );
@@ -142,14 +172,30 @@ export default defineComponent({
      * @returns {VNode} 结果区节点
      */
     const content = () => {
-      if (unsupported)
+      if (historyFailure === 'unsupported')
         return (
           <EmptyStatus
             showOperation={false}
-            textMap={{ empty: t('历史命中查询接口尚未接入，暂时无法查看历史记录') }}
+            textMap={{ empty: t('当前环境暂不支持历史命中查询') }}
             type='empty'
           />
         );
+      if (historyFailure === 'permission')
+        return (
+          <EmptyStatus
+            textMap={{ 403: t('查看历史命中需要策略查看和事件查看权限') }}
+            type='403'
+          >
+            <Button
+              theme='primary'
+              text
+              onClick={this.applyHistoryPermission}
+            >
+              {t('申请权限')}
+            </Button>
+          </EmptyStatus>
+        );
+      if (request.history && this.timeError) return null;
       if (this.draftErrors)
         return (
           <ValidationField
@@ -193,10 +239,14 @@ export default defineComponent({
           </div>
         );
       if (this.aggregate ? !panels.length : !rows.length) {
+        let empty = t('当前范围内暂无命中');
+        if (request.history) {
+          empty = this.completeEmpty ? t('该时间段内无命中记录') : t('当前页签暂无可展示的历史记录');
+        }
         return (
           <EmptyStatus
-            textMap={{ empty: t('当前范围内暂无命中') }}
-            type={search ? 'search-empty' : 'empty'}
+            textMap={{ empty }}
+            type={search && !this.completeEmpty ? 'search-empty' : 'empty'}
             onOperation={() => {
               this.search = '';
             }}
@@ -245,13 +295,12 @@ export default defineComponent({
               <div class='ag-result-search'>
                 <ValidationField message={this.timeError}>
                   <TimeRangePicker
-                    disabledTip={unsupported ? t('历史命中查询接口尚未接入') : ''}
                     modelValue={this.time}
                     timezone={this.timezone}
                     onUpdate:modelValue={value => this.query(value)}
                     onUpdate:timezone={value => {
                       this.timezone = value;
-                      void this.query();
+                      if (!request.history) void this.query();
                     }}
                   />
                 </ValidationField>
@@ -285,7 +334,9 @@ export default defineComponent({
                             />
                             {t(modeNames[mode])}
                             <b v-tippy={{ content: t('按生效告警 ID 去重统计'), theme: 'dark' }}>
-                              {this.loading || this.error || unsupported ? '--' : this.totals.get(mode)}
+                              {this.loading || this.error || (request.history && this.timeError)
+                                ? '--'
+                                : this.totals.get(mode)}
                             </b>
                           </span>
                         ),
@@ -306,6 +357,25 @@ export default defineComponent({
                   </Checkbox>
                 )}
               </div>
+              {!!historyNotices.size && (
+                <div
+                  class='ag-history-notices'
+                  role='status'
+                >
+                  {[...historyNotices].map(notice => (
+                    <div key={notice}>{notice}</div>
+                  ))}
+                  {partialReasons.includes('search_partial') && (
+                    <Button
+                      theme='primary'
+                      text
+                      onClick={() => this.query()}
+                    >
+                      {t('重试')}
+                    </Button>
+                  )}
+                </div>
+              )}
               <div
                 class='ag-result-content'
                 aria-busy={this.loading}

@@ -28,11 +28,17 @@ import { cloneDeep } from 'lodash';
 import type {
   Analysis,
   AnalysisDTO,
+  ConditionDTO,
   DebugAlertDTO,
   DebugGroupDTO,
   DraftDTO,
   GroupData,
   GroupDTO,
+  HistoryAlertDTO,
+  HistoryGroup,
+  HistoryGroupDTO,
+  HistorySample,
+  HistorySampleState,
   MatchGroup,
   Rule,
   RuleDTO,
@@ -149,12 +155,7 @@ export function readRule(raw: Partial<SavedRuleDTO>, groupId = raw.assign_group_
     groupId,
     bizId: raw.bk_biz_id,
     enabled: raw.is_enabled ?? false,
-    conditions: (raw.conditions ?? []).map(item => ({
-      field: item.field,
-      method: item.method ?? 'eq',
-      values: item.value.map(String),
-      join: item.condition ?? '',
-    })),
+    conditions: readConditions(raw.conditions ?? []),
     // 接口没有独立的分派开关。无 AI、无降噪的旧规则仍归入分派，包括只调整等级或标签的规则。
     dispatch: !noise && (!ai || !!raw.user_groups?.length || actions.some(a => a.is_enabled !== false)),
     teams: [...(raw.user_groups || [])],
@@ -181,6 +182,15 @@ export function readRule(raw: Partial<SavedRuleDTO>, groupId = raw.assign_group_
     unsupported:
       actions.length !== Number(!!notice) + Number(!!process) || !!(config?.ai_analysis?.user_groups && !ai?.legacy),
   };
+}
+
+function readConditions(conditions: ConditionDTO[]): Rule['conditions'] {
+  return conditions.map(item => ({
+    field: item.field,
+    method: item.method ?? 'eq',
+    values: item.value.map(String),
+    join: item.condition ?? '',
+  }));
 }
 
 /**
@@ -269,6 +279,48 @@ export function readSample(raw: DebugAlertDTO, inactive: boolean): Sample {
     blockedScopes: raw.suppressed_noise_scopes ?? {},
     result: raw.dispatch_result,
     inactive,
+  };
+}
+
+/** 历史版本按响应原有顺序与边界保留，既有规则 ID 可以同时对应多份快照。 */
+export function readHistoryGroups(groups: HistoryGroupDTO[]): HistoryGroup[] {
+  return groups.map(group => ({
+    id: group.group_id,
+    name: group.group_name || String(group.group_id),
+    priority: group.priority,
+    matches: group.rules.map(({ alerts, suppressed_alerts, unknown_alerts, history_missing, ...snapshot }) => ({
+      id: snapshot.id,
+      conditions: !history_missing && snapshot.conditions ? readConditions(snapshot.conditions) : undefined,
+      snapshot: history_missing ? undefined : snapshot,
+      samples: [
+        ...alerts.map(sample => readHistorySample(sample, 'effective')),
+        ...suppressed_alerts.map(sample => readHistorySample(sample, 'suppressed')),
+        ...unknown_alerts.map(sample => readHistorySample(sample, 'unknown')),
+      ],
+    })),
+  }));
+}
+
+function readHistorySample(raw: HistoryAlertDTO, state: HistorySampleState): HistorySample {
+  return {
+    id: raw.id,
+    name: raw.alert_name,
+    content: raw.content,
+    time: raw.time,
+    matchedAt: raw.matched_at,
+    severity: raw.severity,
+    state,
+    complete: raw.history_complete,
+    attributesSelected: raw.attributes_selected,
+    actions: raw.action_types,
+    suppressed: raw.suppressed_actions,
+    noiseScopes: raw.noise_scopes,
+    blockedScopes: raw.suppressed_noise_scopes,
+    result: raw.dispatch_result,
+    evaluation: raw.dispatch_evaluation,
+    noticeAppointees: raw.notice_appointees,
+    followGroups: raw.follow_groups,
+    itsmActions: raw.itsm_actions,
   };
 }
 

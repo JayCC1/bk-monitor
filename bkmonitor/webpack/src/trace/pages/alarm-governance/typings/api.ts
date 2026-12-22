@@ -234,6 +234,69 @@ export interface GroupDTO {
   update_user?: null | string;
 }
 
+/** 建档时保存的单条历史命中证据。 */
+export interface HistoryAlertDTO {
+  action_types: ActionType[];
+  alert_name: string;
+  attributes_selected?: boolean;
+  content: string;
+  dispatch_result?: DispatchResultDTO;
+  follow_groups?: number[];
+  history_complete: boolean;
+  id: string;
+  itsm_actions?: Record<string, number[]>;
+  matched_at?: number;
+  noise_scopes: NoiseScope[];
+  notice_appointees?: number[];
+  severity?: number;
+  suppressed_actions: Partial<Record<ActionType, string>>;
+  suppressed_noise_scopes: Partial<Record<NoiseScope, string>>;
+  time: number;
+  dispatch_evaluation?: {
+    evaluated_at?: number;
+    notification?: {
+      follow_groups?: number[];
+      source: 'dispatch' | 'none' | 'strategy' | 'suppressed';
+      user_groups?: number[];
+    };
+    status: string;
+  };
+}
+
+export interface HistoryGroupDTO {
+  alerts_count: number;
+  group_id: number;
+  group_name: null | string;
+  priority: null | number;
+  rules: HistoryRuleDTO[];
+}
+
+export interface HistoryMetaDTO {
+  end_time: number;
+  history_complete: boolean;
+  partial_reasons: string[];
+  returned_alert_count: number;
+  scanned_alert_count: number;
+  start_time: number;
+  truncated: boolean;
+}
+
+export interface HistoryResultDTO {
+  groups: HistoryGroupDTO[];
+  meta: HistoryMetaDTO;
+}
+
+export interface HistoryRuleDTO extends HistoryRuleSnapshot {
+  alerts: HistoryAlertDTO[];
+  assign_group_id: number;
+  history_missing?: boolean;
+  id: number;
+  suppressed_alerts: HistoryAlertDTO[];
+  unknown_alerts: HistoryAlertDTO[];
+}
+
+export type HistoryRuleSnapshot = Partial<Omit<SavedRuleDTO, 'assign_group_id' | 'id'>>;
+
 /**
  * 匹配操作符
  * @description 由后端约定，前端以受支持操作符白名单校验
