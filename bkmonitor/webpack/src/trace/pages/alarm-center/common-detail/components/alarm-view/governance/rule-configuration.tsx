@@ -33,14 +33,12 @@ import ActionSummary from '@/pages/alarm-governance/components/action-summary';
 
 import type { Rule } from '@/pages/alarm-governance/typings';
 
-import './rule-configuration.scss';
 import './shared.scss';
 
 export default defineComponent({
   name: 'GovernanceRuleConfiguration',
   props: {
     rule: { type: Object as PropType<Rule>, required: true },
-    compact: Boolean,
   },
   setup() {
     const { names } = useDetailGovernance();
@@ -49,7 +47,7 @@ export default defineComponent({
   },
   render() {
     return (
-      <div class={['adg-columns', { 'is-compact': this.compact }]}>
+      <div class='adg-columns'>
         <div>
           <h5 class='adg-heading'>{this.t('处理方式')}</h5>
           <ActionSummary

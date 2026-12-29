@@ -95,7 +95,6 @@ export default defineComponent({
     };
     const modeCell = (value?: Mode[]) => plain(value?.includes(mode) ? t(modeNames[mode]) : undefined);
     const enabled = (value?: boolean) => (value === undefined ? dash() : <span>{t(value ? '已启用' : '已停用')}</span>);
-    const notice = (value?: boolean) => (value === undefined ? dash() : <span>{t(value ? '已启用' : '已停用')}</span>);
     const process = (value?: { enabled: boolean; id: number }) => {
       if (!value) return dash();
       const name = (names.processes.get(value.id) ?? value.id) + (value.enabled ? '' : t('（已停用）'));
@@ -172,8 +171,8 @@ export default defineComponent({
         add(
           'notice',
           t('告警通知'),
-          notice(diff.dispatch.notice.before),
-          notice(diff.dispatch.notice.after),
+          enabled(diff.dispatch.notice.before),
+          enabled(diff.dispatch.notice.after),
           diff.dispatch.notice.changed
         );
       }

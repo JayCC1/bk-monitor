@@ -23,16 +23,7 @@
  * CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
  * IN THE SOFTWARE.
  */
-import {
-  type PropType,
-  computed,
-  defineComponent,
-  onDeactivated,
-  onScopeDispose,
-  shallowRef,
-  useTemplateRef,
-  watch,
-} from 'vue';
+import { type PropType, computed, defineComponent, onDeactivated, shallowRef, useTemplateRef, watch } from 'vue';
 
 import { Loading } from 'bkui-vue';
 import { useI18n } from 'vue-i18n';
@@ -46,7 +37,7 @@ import { useDetailGovernance } from './hooks/use-governance';
 import { type GovernanceCard, type RuleGroupResult, type RuleRow, isEffective } from './model';
 import { effectLabels, governanceUrl, groupTitle, matchTime, ruleReasons } from './presentation';
 import RuleDiffDialog from './rule-diff';
-import RuleHistory from './rule-history';
+import RuleModeConfig from './rule-mode-config';
 import { modeNames } from '@/pages/alarm-governance/utils/rules';
 
 import './governance-card.scss';
@@ -60,27 +51,19 @@ export default defineComponent({
   },
   setup(props) {
     const { t } = useI18n();
-    const { model, compare, current, access } = useDetailGovernance();
+    const { model, bizId, compare, current, access } = useDetailGovernance();
     const popover = useTemplateRef<TippyComponent>('popover');
-    const expanded = shallowRef<number>();
+    const opened = shallowRef<number[]>([]);
     const diffRow = shallowRef<RuleRow>();
-    const selected = computed(() => props.card.groups.find(group => group.id === expanded.value));
     const active = computed(() => props.card.groups.filter(group => isEffective(group.state)));
     const hide = () => popover.value?.hide();
-    let revision = 0;
-    const select = (group?: RuleGroupResult) => {
+    // 命中记录自带规则组 ID，直接在治理页定位该组；目标组已删除时由治理页回退到全部规则组。
+    const open = (group: RuleGroupResult) => {
       hide();
-      ++revision;
-      expanded.value = expanded.value === group?.id ? undefined : group?.id;
+      window.open(governanceUrl(bizId.value, `?groupId=${group.id}`), '_blank', 'noopener,noreferrer');
     };
-    const open = async (group: RuleGroupResult) => {
-      hide();
-      const request = ++revision;
-      expanded.value = group.id;
-      const result = await compare(group.rows[0]);
-      if (revision === request && result?.state === 'ready') {
-        window.open(governanceUrl(result.group.bizId, `?groupId=${result.group.id}`), '_blank', 'noopener,noreferrer');
-      }
+    const toggleRule = (id: number) => {
+      opened.value = opened.value.includes(id) ? opened.value.filter(item => item !== id) : [...opened.value, id];
     };
     const showDiff = (row: RuleRow) => {
       diffRow.value = row;
@@ -92,24 +75,21 @@ export default defineComponent({
       () => props.card,
       () => {
         diffRow.value = undefined;
+        opened.value = [];
       }
     );
     onDeactivated(() => {
-      ++revision;
       diffRow.value = undefined;
       hide();
-    });
-    onScopeDispose(() => {
-      ++revision;
     });
     return {
       t,
       model,
       active,
-      selected,
+      opened,
       hide,
-      select,
       open,
+      toggleRule,
       compare,
       current,
       access,
@@ -119,16 +99,14 @@ export default defineComponent({
     };
   },
   render() {
-    const { t, card, active, model, selected } = this;
+    const { t, card, active, model } = this;
     const { mode, groups, inactiveCount } = card;
     const title = t(modeNames[mode]);
     const groupLink = (group: RuleGroupResult, multiline = false) => (
       <GroupLink
-        expanded={selected?.id === group.id}
         group={group}
         multiline={multiline}
         onOpen={() => this.open(group)}
-        onSelect={() => this.select(group)}
       />
     );
     const allGroups = () => (
@@ -211,10 +189,14 @@ export default defineComponent({
           </span>
         );
       }
-      if (result.state === 'deleted') {
+      if (result.state === 'not-found') {
         return (
-          <span class='adg-diff-status'>
-            <span class='adg-muted'>{t('已删除')}</span>
+          <span class='adg-diff-status adg-diff-alert adg-diff-invalid'>
+            <i
+              class='icon-monitor icon-mind-fill adg-diff-alert-icon'
+              aria-hidden='true'
+            />
+            <span class='adg-diff-alert-text'>{t('当前规则不存在或已删除')}</span>
           </span>
         );
       }
@@ -324,38 +306,39 @@ export default defineComponent({
             <div>
               <div class='adg-rule-heading'>
                 <h5 class='adg-heading'>{t('匹配规则快照')}</h5>
-                {activeRows.length === 1 && status(activeRows[0].row)}
               </div>
               {!activeRows.length && <span class='adg-muted'>{t('当时配置不可用')}</span>}
-              {activeRows.map(({ row, group }) => (
-                <div
-                  key={row.hit.rule_id}
-                  class='adg-rule'
-                >
-                  {activeRows.length > 1 && (
+              {activeRows.map(({ row, group }) => {
+                const id = row.hit.rule_id;
+                const isOpen = this.opened.includes(id);
+                return (
+                  <div
+                    key={id}
+                    class='adg-rule'
+                  >
                     <div class='adg-rule-head'>
                       <button
                         class='adg-button adg-rule-name'
+                        aria-expanded={isOpen}
                         type='button'
-                        onClick={() => this.select(group)}
+                        onClick={() => this.toggleRule(id)}
                       >
-                        {groupTitle(group, t)} · {t('规则 #{id}', { id: row.hit.rule_id })}
+                        {groupTitle(group, t)} · {t('规则 #{id}', { id })}
                       </button>
                       {status(row)}
                     </div>
-                  )}
-                  <Conditions rule={row.rule} />
-                </div>
-              ))}
+                    <Conditions rule={row.rule} />
+                    {isOpen && (
+                      <RuleModeConfig
+                        mode={mode}
+                        row={row}
+                      />
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
-        )}
-        {selected && (
-          <RuleHistory
-            group={selected}
-            timezone={this.timezone}
-            onClose={() => this.select()}
-          />
         )}
         {this.diffRow && shownDiff && (
           <RuleDiffDialog

@@ -119,6 +119,10 @@
       font-size: 14px;
       line-height: 14px;
     }
+
+    &.adg-diff-invalid {
+      color: #e54040;
+    }
   }
 
   .adg-diff-alert-text {

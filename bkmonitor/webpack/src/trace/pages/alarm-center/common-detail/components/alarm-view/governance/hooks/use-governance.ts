@@ -161,5 +161,6 @@ export function useGovernance(props: { detail: AlarmDetail }, t: Translate, shar
 
   watch(() => props.detail, start, { immediate: true });
   onScopeDispose(() => controller?.abort());
-  return { model, access, accessError, names, current, compare, retry: start };
+  const bizId = computed(() => props.detail.bk_biz_id);
+  return { model, bizId, access, accessError, names, current, compare, retry: start };
 }
