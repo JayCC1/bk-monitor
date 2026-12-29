@@ -221,6 +221,7 @@ export default {
   当前规则组: 'Current rule group',
   当时配置不可用: 'Original configuration unavailable',
   对比当前配置: 'Compare with current configuration',
+  收起配置: 'Collapse configuration',
   当前配置不可用: 'Current configuration unavailable',
   当前配置已变更: 'Configuration has changed',
   当前配置未变更: 'Configuration is unchanged',

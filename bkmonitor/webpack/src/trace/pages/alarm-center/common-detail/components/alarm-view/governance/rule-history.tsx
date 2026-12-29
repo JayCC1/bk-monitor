@@ -23,20 +23,18 @@
  * CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
  * IN THE SOFTWARE.
  */
-import { type PropType, defineComponent } from 'vue';
+import { type PropType, defineComponent, shallowReactive } from 'vue';
 
 import { Button } from 'bkui-vue';
 import { useI18n } from 'vue-i18n';
 
 import { scopeLabels } from './action-result';
-import Conditions from './conditions';
 import { useDetailGovernance } from './hooks/use-governance';
 import { actionLabels, effectLabels, governanceUrl, groupTitle, matchTime, ruleReasons } from './presentation';
-import ActionSummary from '@/pages/alarm-governance/components/action-summary';
+import RuleConfiguration from './rule-configuration';
 import PriorityBadge from '@/pages/alarm-governance/components/priority-badge';
 
 import type { RuleGroupResult, RuleRow } from './model';
-import type { Rule } from '@/pages/alarm-governance/typings';
 
 import './rule-history.scss';
 import './shared.scss';
@@ -49,34 +47,6 @@ const errors = {
   loading: '加载中...',
 };
 
-export const RuleConfiguration = defineComponent({
-  name: 'GovernanceRuleConfiguration',
-  props: { rule: { type: Object as PropType<Rule>, required: true } },
-  setup() {
-    const { names } = useDetailGovernance();
-    const { t } = useI18n();
-    return { names, t };
-  },
-  render() {
-    return (
-      <div class='adg-columns'>
-        <div>
-          <h5 class='adg-heading'>{this.t('处理方式')}</h5>
-          <ActionSummary
-            names={this.names}
-            rule={this.rule}
-            compact
-          />
-        </div>
-        <div>
-          <h5 class='adg-heading'>{this.t('匹配规则')}</h5>
-          <Conditions rule={this.rule} />
-        </div>
-      </div>
-    );
-  },
-});
-
 export default defineComponent({
   name: 'GovernanceRuleHistory',
   props: {
@@ -87,7 +57,14 @@ export default defineComponent({
   setup() {
     const { t } = useI18n();
     const { compare, current, access } = useDetailGovernance();
-    return { t, compare, current, access };
+    const collapsed = shallowReactive(new Set<number>());
+    const expanded = (row: RuleRow) => current.has(row.hit.rule_id) && !collapsed.has(row.hit.rule_id);
+    const expand = (row: RuleRow) => {
+      collapsed.delete(row.hit.rule_id);
+      if (!current.has(row.hit.rule_id)) compare(row);
+    };
+    const collapse = (row: RuleRow) => collapsed.add(row.hit.rule_id);
+    return { t, access, compare, current, collapse, expand, expanded };
   },
   render() {
     const { group, t } = this;
@@ -137,7 +114,10 @@ export default defineComponent({
               <span class='adg-muted'>{t('只读')}</span>
             )}
           </div>
-          <RuleConfiguration rule={rule} />
+          <RuleConfiguration
+            rule={rule}
+            compact
+          />
         </div>
       );
     };
@@ -174,13 +154,13 @@ export default defineComponent({
                     {t('生效动作')}：{hit.action_types.map(key => t(actionLabels[key] ?? key)).join('、')}
                   </span>
                 )}
-                {this.access?.view && !this.current.has(hit.rule_id) && (
+                {this.access?.view && (
                   <Button
-                    class='adg-end'
+                    class='adg-end adg-compare-toggle'
                     text
-                    onClick={() => this.compare(row)}
+                    onClick={() => (this.expanded(row) ? this.collapse(row) : this.expand(row))}
                   >
-                    {t('对比当前配置')}
+                    {this.expanded(row) ? t('收起配置') : t('对比当前配置')}
                   </Button>
                 )}
                 {this.access?.view === false && <span class='adg-muted adg-end'>{t('无权限查看当前配置')}</span>}
@@ -206,8 +186,15 @@ export default defineComponent({
                   {name} · {message}
                 </div>
               ))}
-              {rule ? <RuleConfiguration rule={rule} /> : <div class='adg-note adg-line'>{t('当时配置不可用')}</div>}
-              {comparison(row)}
+              {rule ? (
+                <RuleConfiguration
+                  rule={rule}
+                  compact
+                />
+              ) : (
+                <div class='adg-note adg-line'>{t('当时配置不可用')}</div>
+              )}
+              {this.expanded(row) && comparison(row)}
             </div>
           );
         })}

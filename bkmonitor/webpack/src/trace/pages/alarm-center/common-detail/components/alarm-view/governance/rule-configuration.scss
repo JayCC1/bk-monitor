@@ -1,0 +1,9 @@
+.adg-columns.is-compact {
+  > div {
+    min-height: 0;
+  }
+
+  > div:first-child {
+    padding-left: 0;
+  }
+}

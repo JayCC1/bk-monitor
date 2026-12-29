@@ -40,6 +40,7 @@ test('告警详情和配置摘要各自加载组件私有样式，单独复用�
     [root, 'action-result', '.adg-notice'],
     [root, 'group-link', '.adg-group-name'],
     [root, 'conditions', '.adg-conditions'],
+    [root, 'rule-configuration', '.adg-columns'],
     [root, 'rule-history', '.adg-history'],
     [summary, 'action-summary', '.ag-mode'],
     [summary, 'summary-fields', '.ag-summary-line'],

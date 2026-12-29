@@ -6,6 +6,11 @@
     margin-left: auto;
   }
 
+  // 切换文案时保持按钮宽度一致，避免鼠标移出按钮范围。
+  .adg-compare-toggle {
+    min-width: 6em;
+  }
+
   a {
     color: #3974ff;
   }
@@ -24,13 +29,5 @@
     padding: 12px;
     background: #f7f9fc;
     border-radius: 4px;
-  }
-
-  .adg-columns > div {
-    min-height: 0;
-  }
-
-  .adg-columns > div:first-child {
-    padding-left: 0;
   }
 }
