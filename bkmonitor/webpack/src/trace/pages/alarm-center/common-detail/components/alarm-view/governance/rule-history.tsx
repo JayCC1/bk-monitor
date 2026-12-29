@@ -23,29 +23,20 @@
  * CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
  * IN THE SOFTWARE.
  */
-import { type PropType, defineComponent, shallowReactive } from 'vue';
+import { type PropType, defineComponent } from 'vue';
 
 import { Button } from 'bkui-vue';
 import { useI18n } from 'vue-i18n';
 
 import { scopeLabels } from './action-result';
-import { useDetailGovernance } from './hooks/use-governance';
-import { actionLabels, effectLabels, governanceUrl, groupTitle, matchTime, ruleReasons } from './presentation';
+import { actionLabels, effectLabels, groupTitle, matchTime, ruleReasons } from './presentation';
 import RuleConfiguration from './rule-configuration';
 import PriorityBadge from '@/pages/alarm-governance/components/priority-badge';
 
-import type { RuleGroupResult, RuleRow } from './model';
+import type { RuleGroupResult } from './model';
 
 import './rule-history.scss';
 import './shared.scss';
-
-const comparisons = { changed: '当前配置已变更', unchanged: '当前配置未变更', unknown: '缺少可比的历史配置' };
-const errors = {
-  forbidden: '无权限查看当前配置',
-  unavailable: '当前配置不可用',
-  deleted: '已删除',
-  loading: '加载中...',
-};
 
 export default defineComponent({
   name: 'GovernanceRuleHistory',
@@ -56,71 +47,12 @@ export default defineComponent({
   emits: { close: () => true },
   setup() {
     const { t } = useI18n();
-    const { compare, current, access } = useDetailGovernance();
-    const collapsed = shallowReactive(new Set<number>());
-    const expanded = (row: RuleRow) => current.has(row.hit.rule_id) && !collapsed.has(row.hit.rule_id);
-    const expand = (row: RuleRow) => {
-      collapsed.delete(row.hit.rule_id);
-      if (!current.has(row.hit.rule_id)) compare(row);
-    };
-    const collapse = (row: RuleRow) => collapsed.add(row.hit.rule_id);
-    return { t, access, compare, current, collapse, expand, expanded };
+    return { t };
   },
   render() {
     const { group, t } = this;
     const time = matchTime(group.matchedAt, this.timezone);
     const originalName = group.rows.find(row => row.snapshot?.group_name)?.snapshot.group_name;
-    const comparison = (row: RuleRow) => {
-      const result = this.current.get(row.hit.rule_id);
-      if (!result) return null;
-      if (result.state !== 'ready') {
-        return (
-          <div
-            class='adg-note adg-line'
-            role='status'
-          >
-            {t(errors[result.state])}
-            {result.state === 'unavailable' && (
-              <Button
-                text
-                onClick={() => this.compare(row)}
-              >
-                {t('重试')}
-              </Button>
-            )}
-          </div>
-        );
-      }
-      const { group: now, rule, editable } = result;
-      return (
-        <div class='adg-current'>
-          <div class='adg-line'>
-            <strong class='adg-heading'>{t(comparisons[result.comparison])}</strong>
-            {t('当前规则组')}
-            {now.priority != null && <PriorityBadge value={now.priority} />}
-            <span>
-              {now.name} (#{now.id})
-            </span>
-            {!rule.enabled && <span>{t('已停用')}</span>}
-            {editable ? (
-              <a
-                href={governanceUrl(now.bizId, `/edit/${now.id}`)}
-                rel='noopener noreferrer'
-                target='_blank'
-              >
-                {t('编辑规则组')}
-              </a>
-            ) : (
-              <span class='adg-muted'>{t('只读')}</span>
-            )}
-          </div>
-          <RuleConfiguration
-            rule={rule}
-            compact
-          />
-        </div>
-      );
-    };
     return (
       <section class='adg-history'>
         <div class='adg-line'>
@@ -154,16 +86,6 @@ export default defineComponent({
                     {t('生效动作')}：{hit.action_types.map(key => t(actionLabels[key] ?? key)).join('、')}
                   </span>
                 )}
-                {this.access?.view && (
-                  <Button
-                    class='adg-end adg-compare-toggle'
-                    text
-                    onClick={() => (this.expanded(row) ? this.collapse(row) : this.expand(row))}
-                  >
-                    {this.expanded(row) ? t('收起配置') : t('对比当前配置')}
-                  </Button>
-                )}
-                {this.access?.view === false && <span class='adg-muted adg-end'>{t('无权限查看当前配置')}</span>}
               </div>
               {row.attributes && (
                 <div class='adg-note adg-line'>
@@ -194,7 +116,6 @@ export default defineComponent({
               ) : (
                 <div class='adg-note adg-line'>{t('当时配置不可用')}</div>
               )}
-              {this.expanded(row) && comparison(row)}
             </div>
           );
         })}

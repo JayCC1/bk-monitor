@@ -31,8 +31,10 @@ import {
   onScopeDispose,
   shallowRef,
   useTemplateRef,
+  watch,
 } from 'vue';
 
+import { Loading } from 'bkui-vue';
 import { useI18n } from 'vue-i18n';
 import { type TippyComponent, Tippy } from 'vue-tippy';
 
@@ -41,8 +43,9 @@ import infoIcon from './assets/info.svg';
 import Conditions from './conditions';
 import GroupLink from './group-link';
 import { useDetailGovernance } from './hooks/use-governance';
-import { type GovernanceCard, type RuleGroupResult, isEffective } from './model';
+import { type GovernanceCard, type RuleGroupResult, type RuleRow, isEffective } from './model';
 import { effectLabels, governanceUrl, groupTitle, matchTime, ruleReasons } from './presentation';
+import RuleDiffDialog from './rule-diff';
 import RuleHistory from './rule-history';
 import { modeNames } from '@/pages/alarm-governance/utils/rules';
 
@@ -57,9 +60,10 @@ export default defineComponent({
   },
   setup(props) {
     const { t } = useI18n();
-    const { model, compare } = useDetailGovernance();
+    const { model, compare, current, access } = useDetailGovernance();
     const popover = useTemplateRef<TippyComponent>('popover');
     const expanded = shallowRef<number>();
+    const diffRow = shallowRef<RuleRow>();
     const selected = computed(() => props.card.groups.find(group => group.id === expanded.value));
     const active = computed(() => props.card.groups.filter(group => isEffective(group.state)));
     const hide = () => popover.value?.hide();
@@ -78,14 +82,41 @@ export default defineComponent({
         window.open(governanceUrl(result.group.bizId, `?groupId=${result.group.id}`), '_blank', 'noopener,noreferrer');
       }
     };
+    const showDiff = (row: RuleRow) => {
+      diffRow.value = row;
+    };
+    const hideDiff = () => {
+      diffRow.value = undefined;
+    };
+    watch(
+      () => props.card,
+      () => {
+        diffRow.value = undefined;
+      }
+    );
     onDeactivated(() => {
       ++revision;
+      diffRow.value = undefined;
       hide();
     });
     onScopeDispose(() => {
       ++revision;
     });
-    return { t, model, active, selected, hide, select, open };
+    return {
+      t,
+      model,
+      active,
+      selected,
+      hide,
+      select,
+      open,
+      compare,
+      current,
+      access,
+      diffRow,
+      showDiff,
+      hideDiff,
+    };
   },
   render() {
     const { t, card, active, model, selected } = this;
@@ -153,6 +184,91 @@ export default defineComponent({
     const activeRows = active.flatMap(group =>
       group.rows.filter(row => isEffective(row.state)).map(row => ({ row, group }))
     );
+    const status = (row: RuleRow) => {
+      if (this.access?.view === false) {
+        return (
+          <span class='adg-diff-status'>
+            <span class='adg-muted'>{t('无权限查看当前配置')}</span>
+          </span>
+        );
+      }
+      if (!this.access?.view) return null;
+      const result = this.current.get(row.hit.rule_id);
+      if (!result || result.state === 'loading') {
+        return (
+          <span
+            class='adg-diff-status adg-diff-loading'
+            role='status'
+          >
+            <Loading
+              class='adg-diff-spin'
+              mode='spin'
+              size='mini'
+              theme='primary'
+              loading
+            />
+            <span class='adg-muted'>{t('规则比对中...')}</span>
+          </span>
+        );
+      }
+      if (result.state === 'deleted') {
+        return (
+          <span class='adg-diff-status'>
+            <span class='adg-muted'>{t('已删除')}</span>
+          </span>
+        );
+      }
+      if (result.state === 'forbidden') {
+        return (
+          <span class='adg-diff-status'>
+            <span class='adg-muted'>{t('无权限查看当前配置')}</span>
+          </span>
+        );
+      }
+      if (result.state === 'unavailable') {
+        return (
+          <span class='adg-diff-status'>
+            <span class='adg-muted'>{t('当前配置不可用')}</span>
+            <button
+              class='adg-button adg-diff-link'
+              type='button'
+              onClick={() => this.compare(row)}
+            >
+              {t('重试')}
+            </button>
+          </span>
+        );
+      }
+      if (result.state !== 'ready') return null;
+      if (result.comparison === 'changed') {
+        return (
+          <span class='adg-diff-status adg-diff-alert'>
+            <i
+              class='icon-monitor icon-mind-fill adg-diff-alert-icon'
+              aria-hidden='true'
+            />
+            <span class='adg-diff-alert-text'>
+              {t('当前规则已有变更，')}
+              <button
+                class='adg-button adg-diff-link'
+                type='button'
+                onClick={() => this.showDiff(row)}
+              >
+                {t('查看差异')}
+              </button>
+            </span>
+          </span>
+        );
+      }
+      if (result.comparison === 'unchanged') return null;
+      return (
+        <span class='adg-diff-status'>
+          <span class='adg-muted'>{t('缺少可比的历史配置')}</span>
+        </span>
+      );
+    };
+    const diff = this.diffRow ? this.current.get(this.diffRow.hit.rule_id) : undefined;
+    const shownDiff = diff?.state === 'ready' ? diff : undefined;
     const fallback = groups.length === 1 ? groups[0] : undefined;
     const inactive = !card.showDetails && groups.length && groups.every(group => group.state === 'inactive');
     const reasons = groups.flatMap(group => group.rows.flatMap(row => ruleReasons(row, t)));
@@ -206,7 +322,10 @@ export default defineComponent({
               <ActionResult card={card} />
             </div>
             <div>
-              <h5 class='adg-heading'>{t('匹配规则')}</h5>
+              <div class='adg-rule-heading'>
+                <h5 class='adg-heading'>{t('匹配规则快照')}</h5>
+                {activeRows.length === 1 && status(activeRows[0].row)}
+              </div>
               {!activeRows.length && <span class='adg-muted'>{t('当时配置不可用')}</span>}
               {activeRows.map(({ row, group }) => (
                 <div
@@ -214,13 +333,16 @@ export default defineComponent({
                   class='adg-rule'
                 >
                   {activeRows.length > 1 && (
-                    <button
-                      class='adg-button adg-rule-name'
-                      type='button'
-                      onClick={() => this.select(group)}
-                    >
-                      {groupTitle(group, t)} · {t('规则 #{id}', { id: row.hit.rule_id })}
-                    </button>
+                    <div class='adg-rule-head'>
+                      <button
+                        class='adg-button adg-rule-name'
+                        type='button'
+                        onClick={() => this.select(group)}
+                      >
+                        {groupTitle(group, t)} · {t('规则 #{id}', { id: row.hit.rule_id })}
+                      </button>
+                      {status(row)}
+                    </div>
                   )}
                   <Conditions rule={row.rule} />
                 </div>
@@ -233,6 +355,15 @@ export default defineComponent({
             group={selected}
             timezone={this.timezone}
             onClose={() => this.select()}
+          />
+        )}
+        {this.diffRow && shownDiff && (
+          <RuleDiffDialog
+            group={shownDiff.group}
+            mode={mode}
+            row={this.diffRow}
+            rule={shownDiff.rule}
+            onClose={this.hideDiff}
           />
         )}
       </section>
